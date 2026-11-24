@@ -24,4 +24,9 @@ public enum SchemaApiErrorCode
     /// internal error
     /// </summary>
     InternalError = 3,
+
+    /// <summary>
+    /// The payload is to large
+    /// </summary>
+    PayloadToLarge = 4,
 }

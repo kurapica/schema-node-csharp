@@ -1,31 +1,26 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
-using System.Text.Json;
 using Azure.AI.OpenAI;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using OpenAI;
 using SchemaNode.AI.Chat;
 using SchemaNode.AI.Workflow;
-using SchemaNode.Context;
 using SchemaNode.Http;
 
 namespace SchemaNode.AI;
 
 /// <summary>
-/// Dependency-injection and endpoint extensions for the schema assistant of <c>SchemaNode.AI</c>.
+/// Dependency-injection extensions for the schema assistant of <c>SchemaNode.AI</c>.
 /// </summary>
 public static class SchemaNodeChatInjection
 {
     /// <summary>
-    /// Registers the schema assistant and the AI workflow node, and adds the <c>SchemaNode.AI</c>
-    /// assembly to API discovery. HTTP exposure is a host decision: call <c>UseSchemaApis</c> to
-    /// publish the APIs and <see cref="MapSchemaChat"/> to publish the streaming endpoint.
+    /// Registers the schema assistant services, enables the <c>ai_chat</c> feature and adds the
+    /// <c>SchemaNode.AI</c> assembly to API discovery. HTTP exposure is owned by the host: call
+    /// <c>UseSchemaApis</c> to publish every discovered API. The streaming chat API is declared with
+    /// <c>StreamAttribute</c>, so App dispatches it through the unified streaming pipeline.
     /// <para>
     /// Call this <b>before</b> <c>PrepareSchemaRuntime</c> so the AI assembly is part of the
     /// provider and API scan.
@@ -54,177 +49,17 @@ public static class SchemaNodeChatInjection
             CreateClient(serviceProvider.GetRequiredService<SchemaChatOptions>()));
 
         // The default in-process implementation shares prompt assembly and validation with the
-        // HTTP endpoints.
+        // HTTP APIs.
         services.TryAddScoped<IAIChat, LocalAIChat>();
 
         // The feature gate and the registry share one source, so in-process hosts (WPF local mode)
         // answer the same question as HTTP hosts reading ProtocolApi.EnableFeatures.
-        Http.Service.EnableFeature("ai_chat");
+        Http.Service.EnableFeature(Utility.Constant.AI_CHAT_FEATURE);
         services.TryAddSingleton<ISchemaFeatures, SchemaFeatures>();
 
         // The AI workflow node shares the same options and chat client; register its assembly so
         // the workflow engine discovers system.workflow.ai.generate in every host.
         return services.AddSchemaAiWorkflow();
-    }
-
-    /// <summary>
-    /// Maps the streaming schema assistant endpoint:
-    /// <c>POST {prefix}/chat-schema-stream</c>, using server-sent events.
-    /// </summary>
-    /// <param name="app">The web application.</param>
-    /// <param name="prefix">The schema API prefix, matching <c>UseSchemaApis(prefix: ...)</c>.</param>
-    /// <param name="policy">
-    /// Optional host authorization policy, matching the policy used for the schema management UI.
-    /// Schema level create/update/read policies are always enforced by the tools and validator.
-    /// </param>
-    public static WebApplication MapSchemaChat(this WebApplication app, string prefix = "/schema", string? policy = null)
-    {
-        string path = $"{prefix.TrimEnd('/')}/chat-schema-stream";
-        var endpoint = app.MapPost(path, HandleStreamAsync);
-        if (!string.IsNullOrWhiteSpace(policy))
-            endpoint.RequireAuthorization(policy);
-        return app;
-    }
-
-    private static readonly JsonSerializerOptions StreamJsonOptions = new(SchemaChatJson.Options)
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
-    private static async Task HandleStreamAsync(HttpContext httpContext)
-    {
-        CancellationToken cancellationToken = httpContext.RequestAborted;
-        if (httpContext.Request.ContentLength is > 2 * 1024 * 1024)
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-            await httpContext.Response.WriteAsJsonAsync(new
-            {
-                error = "payload_too_large",
-                message = "The request body is too large.",
-            }, cancellationToken);
-            return;
-        }
-
-        ChatSchemaRequest? request;
-        try
-        {
-            request = await JsonSerializer.DeserializeAsync<ChatSchemaRequest>(
-                httpContext.Request.Body, StreamJsonOptions, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await httpContext.Response.WriteAsJsonAsync(new
-            {
-                error = "invalid_request",
-                message = ex.Message,
-            }, cancellationToken);
-            return;
-        }
-
-        if (request == null || string.IsNullOrWhiteSpace(request.Message))
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await httpContext.Response.WriteAsJsonAsync(new
-            {
-                error = "invalid_request",
-                message = "The message is required.",
-            }, cancellationToken);
-            return;
-        }
-
-        SchemaChatOptions options = httpContext.RequestServices.GetRequiredService<SchemaChatOptions>();
-        if (!options.EnableStreaming)
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-
-        SchemaContext schemaContext = httpContext.RequestServices.GetRequiredService<SchemaContext>();
-        if (!string.IsNullOrWhiteSpace(request.Locale))
-            schemaContext.Locale = request.Locale;
-
-        SchemaChatService service = httpContext.RequestServices.GetRequiredService<SchemaChatService>();
-        ILogger logger = httpContext.RequestServices
-            .GetRequiredService<ILoggerFactory>()
-            .CreateLogger("SchemaNode.AI.Chat.Stream");
-
-        httpContext.Response.StatusCode = StatusCodes.Status200OK;
-        httpContext.Response.ContentType = "text/event-stream; charset=utf-8";
-        httpContext.Response.Headers.CacheControl = "no-cache";
-        httpContext.Response.Headers.Connection = "keep-alive";
-        httpContext.Response.Headers["X-Accel-Buffering"] = "no";
-        httpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
-
-        string owner = httpContext.User?.Identity?.Name ?? "anonymous";
-        bool wroteEvent = false;
-
-        try
-        {
-            await foreach (SchemaChatUpdate update in service.ExecuteStreamAsync(request, owner, cancellationToken))
-            {
-                switch (update)
-                {
-                    case SchemaChatStarted started:
-                        await WriteEventAsync(httpContext.Response, "meta",
-                            JsonSerializer.Serialize(new { conversationId = started.ConversationId }, SchemaChatJson.Options),
-                            cancellationToken);
-                        wroteEvent = true;
-                        break;
-                    case SchemaChatTextDelta delta:
-                        await WriteEventAsync(httpContext.Response, "delta",
-                            JsonSerializer.Serialize(new { text = delta.Text }, SchemaChatJson.Options),
-                            cancellationToken);
-                        wroteEvent = true;
-                        break;
-                    case SchemaChatCompleted completed:
-                        await WriteEventAsync(httpContext.Response, "result",
-                            JsonSerializer.Serialize(completed.Response, SchemaChatJson.Options),
-                            cancellationToken);
-                        wroteEvent = true;
-                        break;
-                    case SchemaChatFailed failed:
-                        await WriteEventAsync(httpContext.Response, "error",
-                            JsonSerializer.Serialize(new { code = failed.Code, message = failed.Message }, SchemaChatJson.Options),
-                            cancellationToken);
-                        wroteEvent = true;
-                        break;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // The client closed the connection; nothing to write.
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "[Chat] The streaming endpoint failed.");
-            if (!wroteEvent)
-            {
-                httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                await httpContext.Response.WriteAsJsonAsync(new
-                {
-                    error = "agent_error",
-                    message = ex.Message,
-                }, CancellationToken.None);
-            }
-            else
-            {
-                await WriteEventAsync(httpContext.Response, "error",
-                    JsonSerializer.Serialize(new { code = "agent_error", message = ex.Message }, SchemaChatJson.Options),
-                    CancellationToken.None);
-            }
-        }
-    }
-
-    private static async Task WriteEventAsync(
-        HttpResponse response,
-        string name,
-        string json,
-        CancellationToken cancellationToken)
-    {
-        await response.WriteAsync($"event: {name}\ndata: {json}\n\n", cancellationToken);
-        await response.Body.FlushAsync(cancellationToken);
     }
 
     /// <summary>

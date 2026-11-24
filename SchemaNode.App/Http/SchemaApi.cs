@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using SchemaNode.Context;
 using SchemaNode.Components;
 using SchemaNode.Enum;
+using System.Runtime.CompilerServices;
 
 namespace SchemaNode.Http;
 
@@ -25,19 +26,37 @@ public abstract class SchemaApi<TRequest, TResponse>
         SchemaContext = Services.GetRequiredService<SchemaContext>();
         return await ExecuteAsync(request, request.Context.RequestAborted).ConfigureAwait(false);
     }
-    
+
+    /// <summary>
+    /// Process the stream request
+    /// </summary>
+    public async IAsyncEnumerable<string> _ExecuteStreamAsync(TRequest request, ILogger logger)
+    {
+        Services = request.Context!.RequestServices;
+        Logger = logger;
+        _criticalRegionProvider = new Lazy<ICriticalRegionProvider>(Services.GetRequiredService<ICriticalRegionProvider>);
+        SchemaContext = Services.GetRequiredService<SchemaContext>();
+        await foreach(var r in  ExecuteStreamAsync(request, request.Context.RequestAborted).ConfigureAwait(false))
+            yield return r;
+    }
+
     /// <summary>
     /// Process the request
     /// </summary>
-    /// <param name="request"></param>
-    /// <param name="cancellationToken"></param>
-    /// <returns></returns>
     protected virtual Task<TResponse?> ExecuteAsync(TRequest request, CancellationToken cancellationToken) => Task.FromResult(default(TResponse));
     
+    /// <summary>
+    /// Process the stream request
+    /// </summary>
+    protected virtual async IAsyncEnumerable<string> ExecuteStreamAsync(TRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        yield break;
+    }
+
     #endregion
-    
+
     #region Metadata
-    
+
     /// <summary>
     /// The logger.
     /// </summary>

@@ -27,7 +27,7 @@ public enum SchemaChatResultKind
 }
 
 /// <summary>
-/// The request for <c>POST /schema/chat-schema</c> and <c>POST /schema/chat-schema-stream</c>.
+/// The request for <c>POST /schema/chat-schema</c>.
 /// </summary>
 public class ChatSchemaRequest : SchemaApiRequest
 {
@@ -81,6 +81,12 @@ public class ChatSchemaRequest : SchemaApiRequest
     /// <summary>Overrides the configured turn timeout for this turn.</summary>
     public int? TimeoutSeconds { get; set; }
 }
+
+/// <summary>
+/// The request for <c>POST /schema/chat-schema-stream</c>. It carries the same fields as
+/// <see cref="ChatSchemaRequest"/>; the type name makes App publish the streaming endpoint.
+/// </summary>
+public class ChatSchemaStreamRequest : ChatSchemaRequest;
 
 /// <summary>
 /// The response of the schema assistant.

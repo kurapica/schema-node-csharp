@@ -384,9 +384,8 @@ public static class AIWorkflowRunner
     }
 
     /// <summary>
-    /// Builds the target schema description: the existing ontology projection (struct fields,
-    /// nested types and function signatures) plus a relation section describing field
-    /// dependencies and computed relations.
+    /// Builds the target schema description from the node schema JSON plus a relation section
+    /// describing field dependencies and computed relations.
     /// </summary>
     public static async Task<string> BuildMetadataAsync(
         SchemaContext context,
@@ -397,10 +396,11 @@ public static class AIWorkflowRunner
         string projection;
         try
         {
-            projection = await context.RenderSchemaOntologyAsync(
-                target.Name,
-                OntologyTextTemplates.FormatSsp,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            SchemaNode.Schema.NodeSchema? schema = await context.GetNodeSchemaAsync(target, token: cancellationToken).ConfigureAwait(false);
+            projection = schema != null
+                ? SchemaNode.Schema.SchemaNodeJsonExtension.ToSchemaJson(context, schema)?.ToJsonString(SchemaChatJson.Options)
+                    ?? $"Schema type: {target.Name}"
+                : $"Schema type: {target.Name}";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

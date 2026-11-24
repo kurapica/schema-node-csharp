@@ -25,6 +25,11 @@ public class SchemaNodeConfig
     /// </summary>
     public int MaxQuartzConcurrentThreads { get; set; } = 10;
 
+    /// <summary>
+    /// The max payload count
+    /// </summary>
+    public long MaxPayloadCount { get; set; } = 2 * 1024 * 1024;
+
     /// <summary>Gets the currently active options instance.</summary>
     internal static SchemaNodeConfig Current { get; private set; } = new();
 

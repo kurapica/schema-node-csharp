@@ -8,7 +8,6 @@ using SchemaNode.Attribute;
 using SchemaNode.Property.Core;
 using SchemaNode.Service;
 using SchemaNode.UnitTest.Base;
-using static SchemaNode.Utility.AppConstant;
 using ValueType = SchemaNode.Runtime.ValueType;
 
 namespace SchemaNode.UnitTest.AI;
@@ -45,7 +44,7 @@ public class AIWorkflowNodeTest : CoreTestBase
     {
         var nodeType = await Context.GetNodeTypeAsync("system.workflow.ai.generate");
         Assert.IsNotNull(nodeType);
-        Assert.AreEqual(NODE_KIND_WORKFLOW, nodeType.Kind);
+        Assert.AreEqual(SchemaNode.Utility.WorkflowConstant.NODE_KIND_WORKFLOW_NODE, nodeType.Kind);
         Assert.IsNotNull(await Context.GetNodeTypeAsync("system.schema.prop.workflow.ai.target"));
         Assert.IsNotNull(await Context.GetNodeTypeAsync("system.workflow.ai.settings"));
     }

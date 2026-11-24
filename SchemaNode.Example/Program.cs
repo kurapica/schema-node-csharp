@@ -84,8 +84,10 @@ builder.Services
     // Mcp
     //.AddSchemaMcp()
 
-    // AI schema assistant (chat endpoint + streaming endpoint)
-    // The provider is configured in appsettings.json under "SchemaChat".
+    // AI schema assistant: registers the services and adds the AI assembly to API discovery.
+    // The provider is configured in appsettings.json under "SchemaChat". `UseSchemaApis` publishes
+    // /schema/chat-schema and /schema/chat-schema-stream; the streaming one is dispatched by App
+    // through the unified streaming pipeline.
     //.AddSchemaChat(opts => builder.Configuration.GetSection(SchemaChatOptions.SectionName).Bind(opts))
 
     .AddAppSchemaAssembly<Program>()
@@ -98,9 +100,6 @@ app.UseMiddleware<UserInfoMiddleware>();
 
 app
     .UseSchemaApis(enableAppDataApi: true, enableSchemaManage: true);
-
-// AI schema assistant streaming endpoint: POST /schema/chat-schema-stream
-// app.MapSchemaChat();
 
 // Swagger
 if (app.Environment.IsDevelopment())
