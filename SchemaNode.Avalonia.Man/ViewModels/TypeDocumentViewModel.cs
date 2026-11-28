@@ -1,13 +1,12 @@
 ﻿using System.Collections.ObjectModel;
-using System.Text.Json.Nodes;
 using SchemaNode.Avalonia.Man.Infrastructure;
 using SchemaNode.Avalonia.Man.Navigation;
-using SchemaNode.AI.Chat;
 using SchemaNode.Schema;
 using SchemaNode.Avalonia.Man.Services;
 using SchemaNode.Avalonia.Man.Views;
 using SchemaNode.Avalonia.View.Localization;
 using SchemaNode.Utility;
+using SchemaNode.AI.Contract;
 
 namespace SchemaNode.Avalonia.Man.ViewModels;
 
@@ -68,7 +67,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     private bool _isChatBusy;
     private bool _isChatVisible;
     private string? _conversationId;
-    private string? _validationFeedback;
     private CancellationTokenSource? _chatCancellation;
 
     public TypeDocumentViewModel(SchemaContextFactory factory, IRegionManager regionManager, SchemaEditorViewModel editor)
@@ -224,7 +222,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
             _namespace = navigationContext.Parameters.GetValue<string>(NamespaceParameter) ?? string.Empty;
 
             _conversationId = null;
-            _validationFeedback = null;
             _isChatVisible = false;
 
             RaisePropertyChanged(nameof(Mode));
@@ -528,19 +525,11 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
         _chatCancellation = cancellation;
         try
         {
-            AIChatTarget? target = await BuildChatTargetAsync(session);
-            if (!IsCurrent(session)) return;
-
             AIChatRequest request = new()
             {
                 UserContent = text,
                 ConversationId = _conversationId,
-                Target = target,
-                // Concrete validation errors from the previous attempt are fed back so the model
-                // can correct them instead of repeating the same invalid definition.
-                ValidationFeedback = _validationFeedback,
-                // The WPF host runs the local implementation; structured results are requested in
-                // one non streaming turn so the whole payload can be applied atomically.
+                // The host runs the local implementation and appends the final answer in one step.
                 Stream = false,
             };
 
@@ -585,12 +574,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
 
             switch (result.Kind)
             {
-                case AIChatResultKind.SchemaChange:
-                    await ApplyChatSchemaAsync(session, result);
-                    break;
-                case AIChatResultKind.ValidationFailed:
-                    AddValidationFeedback(result);
-                    break;
                 case AIChatResultKind.Error:
                     AddChatError(result.Message ?? result.ErrorCode
                                  ?? LocaleManager.Instance.Get("avalonia.typedoc.chat.failed"));
@@ -619,82 +602,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
         }
     }
 
-    /// <summary>
-    /// Builds the assistant context from the current form content. Serialization is Core work, so
-    /// it runs on the thread pool; the result is a snapshot, not a live node reference.
-    /// </summary>
-    private async Task<AIChatTarget?> BuildChatTargetAsync(SchemaScreenSession session)
-    {
-        NodeSchema? schema = await Editor.GetNodeSchemaAsync();
-        if (schema is null)
-            return new AIChatTarget { IsNew = IsNewFlow };
-
-        JsonNode? json = await Task.Run(() => session.Context.ToSchemaJson(schema));
-        return new AIChatTarget
-        {
-            Name = IsNewFlow ? null : _fullName,
-            Schema = json,
-            IsNew = IsNewFlow,
-        };
-    }
-
-    /// <summary>
-    /// Writes the complete NodeSchema payload back to the definition node. Applying is synchronous
-    /// with respect to the conversation: a rejected payload is reported as the concrete editor
-    /// error and sent back on the next turn.
-    /// </summary>
-    private async Task ApplyChatSchemaAsync(SchemaScreenSession session, AIChatResult result)
-    {
-        if (result.Schema is null)
-        {
-            AddChatError(LocaleManager.Instance.Get("avalonia.typedoc.chat.noschema"));
-            return;
-        }
-
-        bool isNew = IsNewFlow;
-        if (!IsCurrent(session)) return;
-
-        bool applied = await Editor.ApplySchemaAsync(result.Schema, isNew);
-        if (!IsCurrent(session)) return;
-
-        if (!applied)
-        {
-            string detail = Editor.Error
-                            ?? LocaleManager.Instance.Get("avalonia.typedoc.chat.applyfailed");
-            _validationFeedback = detail;
-            AddChatError(LocaleManager.Instance.Format("avalonia.typedoc.chat.applyfaileddetail", detail));
-            return;
-        }
-
-        _validationFeedback = null;
-        if (!string.IsNullOrWhiteSpace(Editor.TypeName))
-            _fullName = Editor.TypeName;
-
-        RaisePropertyChanged(nameof(HeaderText));
-        RaisePropertyChanged(nameof(ChatContextText));
-
-        string appliedText = LocaleManager.Instance.Format("avalonia.typedoc.chat.applied", _fullName);
-        _chatMessages.Add(new TypeChatMessage(ChatRoleAssistant, appliedText));
-        Status = appliedText;
-    }
-
-    private void AddValidationFeedback(AIChatResult result)
-    {
-        string detail = FormatValidationErrors(result);
-        _validationFeedback = detail;
-        AddChatError(LocaleManager.Instance.Format("avalonia.typedoc.chat.validation", detail));
-    }
-
-    private static string FormatValidationErrors(AIChatResult result)
-    {
-        if (result.Errors.Length == 0)
-            return result.Message ?? string.Empty;
-
-        return string.Join(Environment.NewLine, result.Errors.Select(error =>
-            (string.IsNullOrWhiteSpace(error.Path) ? string.Empty : error.Path + ": ")
-            + error.Code + " - " + error.Message));
-    }
-
     private void AddChatError(string? message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -717,7 +624,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     {
         _chatMessages.Clear();
         _conversationId = null;
-        _validationFeedback = null;
     }
 
     /// <summary>
@@ -753,7 +659,6 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
         _chatCancellation = null;
         _chatMessages.Clear();
         _conversationId = null;
-        _validationFeedback = null;
         _chatInput = string.Empty;
         _isChatBusy = false;
         _isChatVisible = false;

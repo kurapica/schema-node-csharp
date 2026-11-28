@@ -115,7 +115,7 @@ public static class Locale
     private static string? GetEmbeddedLocale(string resourceName)
     {
         ReadOnlySpan<char> span = resourceName.AsSpan();
-        if (!span.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return null;
+        if (span.IndexOf(".locale.") < 0 || !span.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return null;
         span = span[..^5]; // strip ".json"
 
         // The file stem is the segment after the last '.' (resource namespace separator)

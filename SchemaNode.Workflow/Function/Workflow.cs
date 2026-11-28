@@ -1,6 +1,5 @@
-using SchemaNode.Attribute;
+﻿using SchemaNode.Attribute;
 using SchemaNode.Context;
-using SchemaNode.Property.Workflow;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Runtime;
@@ -15,64 +14,47 @@ namespace SchemaNode.Function;
 public static class SystemReflectWorkflow
 {
     /// <summary>
-    /// Checks the given workflow is of the given kind
-    /// </summary>
-    public static async Task<bool> iskind(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string? workflow,
-        [Meta<SchemaType>(typeof(Enum.Workflow.WorkflowKind))] string kind)
-    {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
-        return kind.Equals(workflowType?.WorkflowKind, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
     /// The workflow type has arguments
     /// </summary>
     public static async Task<bool> hasargs(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflow)
+        [Meta<SchemaType>(typeof(Schema.WorkflowType))] string workflow)
     {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
+        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowType>(workflow).ConfigureAwait(false) : null;
         return workflowType?.Args?.Length > 0;
-    }
-
-    /// <summary>
-    /// The workflow type has state
-    /// </summary>
-    public static async Task<bool> hasstate(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflow)
-    {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
-        return workflowType?.State != null;
-    }
-
-    /// <summary>
-    /// The workflow type is forkable
-    /// </summary>
-    public static async Task<bool> isforkable(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflow)
-    {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
-        return workflowType?.GetProperty<Forkable>()?.GetValue<bool>() ?? false;
     }
 
     /// <summary>
     /// Gets the workflow payload type
     /// </summary>
     public static async Task<string?> getpayloadtype(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflow)
+        [Meta<SchemaType>(typeof(Schema.WorkflowType))] string workflow)
     {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
+        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowType>(workflow).ConfigureAwait(false) : null;
         return workflowType?.Payload?.Name;
     }
 
     /// <summary>
-    /// Gets the workflow state type
+    /// Checks if the workflow type's payload type match the given type
     /// </summary>
-    public static async Task<string?> getstatetype(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflow)
+    public static async Task<bool> withpayload(SchemaContext context,
+        [Meta<SchemaType>(typeof(Schema.WorkflowType))] string workflow,
+        [Meta<SchemaType>(typeof(Schema.ValueType))] string? type = null)
     {
-        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflow).ConfigureAwait(false) : null;
-        return workflowType?.State?.Name;
+        var returnType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false) : null;
+        if (returnType == null) return true;
+        var nodeType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<FunctionType>(workflow).ConfigureAwait(false) : null;
+        if (nodeType == null) return false;
+        return nodeType?.Return != null && returnType != null && (nodeType.Return.IsAssignableTo(returnType));
+    }
+
+    /// <summary>
+    /// Check if the workflow is not forkable(can be used as sub-workflow)
+    /// </summary>
+    public static async Task<bool> notforkable(SchemaContext context,
+        [Meta<SchemaType>(typeof(Schema.WorkflowType))] string workflow)
+    {
+        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowType>(workflow).ConfigureAwait(false) : null;
+        return workflowType?.IsForkable == false;
     }
 
     /// <summary>
@@ -118,7 +100,7 @@ public static class SystemReflectWorkflow
         HashSet<string>? prevNodes;
         if (steps is { Length: > 0 })
         {
-            if (previous is {  Length: > 0})
+            if (previous is { Length: > 0 })
             {
                 prevNodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 addPrevious(previous);
@@ -188,7 +170,7 @@ public static class SystemReflectWorkflow
         void addPrevious(string[]? prevs)
         {
             if (prevs == null || prevs.Length == 0) return;
-            foreach(var n in steps)
+            foreach (var n in steps)
             {
                 if (prevNodes.Contains(n.Name)) continue;
                 if (prevs.Any(p => p.Equals(n.Name, StringComparison.CurrentCulture)))

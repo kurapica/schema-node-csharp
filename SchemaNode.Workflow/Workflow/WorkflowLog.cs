@@ -7,4 +7,4 @@ namespace SchemaNode.Workflow;
 /// <summary>
 /// The workflow step log data
 /// </summary>
-public record WorkflowLog(WorkflowContext Context, BaseWorkflow? Step, WorkflowStatus Status, JsonNode? Message = null);
+public record WorkflowLog(WorkflowContext Context, BaseWorkflow? Step, WorkflowStatus Status, JsonNode? Message = null, object? Payload = null);

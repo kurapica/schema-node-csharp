@@ -403,7 +403,7 @@ public interface ISchemaApiProtocol
         }
         else
         {
-            string? example = schema.Example?.ToString();
+            string? example = schema.Examples?.ToString();
             return JsonValue.Create($"{schema.Type.ToString()?.ToLower()}{(!string.IsNullOrEmpty(schema.Format) ? $"[{schema.Format}]" : "")}{(example != null ? $":{example}" : "")}");
         }
     }

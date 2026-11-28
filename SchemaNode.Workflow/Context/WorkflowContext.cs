@@ -285,6 +285,31 @@ public class WorkflowContext: SchemaContext
         => GetWorkflowStatus(workflow.Name);
 
     /// <summary>
+    /// Gets the first error reported by a workflow node, or null when no node failed.
+    /// The terminal workflow log does not carry the node error, so observers call this when a
+    /// workflow ends without a payload.
+    /// </summary>
+    public string? GetWorkflowError()
+    {
+        foreach (KeyValuePair<string, WorkflowState> pair in _states)
+        {
+            if (pair.Value.Status == WorkflowStatus.Error && !string.IsNullOrWhiteSpace(pair.Value.Error))
+                return $"{pair.Key}: {pair.Value.Error}";
+        }
+
+        foreach (WorkflowState state in _states.Values)
+        {
+            if (state.ForkContexts is null) continue;
+            foreach (WorkflowContext fork in state.ForkContexts.Values)
+            {
+                if (fork.GetWorkflowError() is { } error) return error;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Gets the forked workflow context by id
     /// </summary>
     public WorkflowContext? GetForkedWorkflowContextById(Guid id)

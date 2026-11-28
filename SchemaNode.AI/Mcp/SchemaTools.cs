@@ -3,8 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Server;
 using SchemaNode.Api.Schema.Application;
-using SchemaNode.Api.Schema.Edit;
-using SchemaNode.Components;
 using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Runtime;
@@ -13,11 +11,11 @@ using SchemaNode.Schema.Provider;
 using SchemaNode.Schema.Validation;
 using SchemaNode.Struct;
 using AppType = SchemaNode.Runtime.AppType;
-using EnumType = SchemaNode.Runtime.EnumType;
 
 namespace SchemaNode.AI.Mcp;
 
 [McpServerToolType]
+[Obsolete]
 public class SchemaTools
 {
     #region Schema

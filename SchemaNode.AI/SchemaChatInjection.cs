@@ -4,8 +4,14 @@ using Azure.AI.OpenAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenAI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Provider;
+using SchemaNode.AI.Contract;
+using SchemaNode.AI.Options;
+using SchemaNode.AI.Runtime;
+using SchemaNode.AI.Service;
 using SchemaNode.AI.Workflow;
 using SchemaNode.Http;
 
@@ -40,16 +46,19 @@ public static class SchemaNodeChatInjection
         services.TryAddSingleton(options);
 
         services.AddSingleton<SchemaChatConversationStore>();
-        services.AddScoped<SchemaChatSession>();
         services.AddScoped<SchemaChatService>();
+        services.TryAddScoped<AIChatRuntime>(static serviceProvider => new AIChatRuntime(
+            serviceProvider.GetRequiredService<SchemaChatOptions>(),
+            serviceProvider.GetRequiredService<IChatClient>(),
+            serviceProvider.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance,
+            serviceProvider.GetService<ILogger<AIChatRuntime>>() ?? NullLogger<AIChatRuntime>.Instance));
 
         // Allow tests or hosts to provide their own IChatClient; otherwise build the provider
         // specific client lazily. The provider is not contacted until the first chat request.
         services.TryAddSingleton<IChatClient>(serviceProvider =>
             CreateClient(serviceProvider.GetRequiredService<SchemaChatOptions>()));
 
-        // The default in-process implementation shares prompt assembly and validation with the
-        // HTTP APIs.
+        // The default in-process implementation shares the unified runtime with the HTTP APIs.
         services.TryAddScoped<IAIChat, LocalAIChat>();
 
         // The feature gate and the registry share one source, so in-process hosts (WPF local mode)
@@ -58,7 +67,7 @@ public static class SchemaNodeChatInjection
         services.TryAddSingleton<ISchemaFeatures, SchemaFeatures>();
 
         // The AI workflow node shares the same options and chat client; register its assembly so
-        // the workflow engine discovers system.workflow.ai.generate in every host.
+        // the workflow engine discovers system.workflow.aigenerate in every host.
         return services.AddSchemaAiWorkflow();
     }
 

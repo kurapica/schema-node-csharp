@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using SchemaNode.Attribute;
 using SchemaNode.Property.Core;
+using static SchemaNode.AI.Utility.Constant;
 
 namespace SchemaNode.AI.Workflow;
 
@@ -8,7 +9,7 @@ namespace SchemaNode.AI.Workflow;
 /// The AI workflow node settings. The class is generated as a struct schema, so the Man
 /// workflow editor renders it through the normal <c>State</c> editor without special casing.
 /// </summary>
-[Meta<SchemaType>("system.workflow.ai.settings")]
+[Meta<SchemaType>($"{NS_SYSTEM_WORKFLOW_AI}.settings")]
 public sealed class AIWorkflowSettings
 {
     /// <summary>
@@ -42,7 +43,7 @@ public sealed class AIWorkflowSettings
 /// The workflow session state for the AI node. It records the number of model calls and the
 /// last validation error, which is useful when a workflow is inspected after a failure.
 /// </summary>
-[Meta<SchemaType>("system.workflow.ai.session")]
+[Meta<SchemaType>($"{NS_SYSTEM_WORKFLOW_AI}.session")]
 public sealed class AIWorkflowSession
 {
     /// <summary>The number of model calls made by this node.</summary>

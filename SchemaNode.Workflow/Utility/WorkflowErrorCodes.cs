@@ -31,4 +31,7 @@ internal static class WorkflowErrorCodes
 
     [Meta<ErrorCode>(WORKFLOW_EVENT_NOT_VALID)]
     public const string WORKFLOW_EVENT_NOT_VALID = "workflow_event_not_valid";
+
+    [Meta<ErrorCode>(WORKFLOW_PROCESS_NOT_VALID)]
+    public const string WORKFLOW_PROCESS_NOT_VALID = "workflow_process_not_valid";
 }

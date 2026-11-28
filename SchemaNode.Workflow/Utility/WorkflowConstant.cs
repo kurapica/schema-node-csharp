@@ -40,6 +40,7 @@ public static class WorkflowConstant
     public const string NS_SYSTEM_SCHEMA_EVENT = $"{NS_SYSTEM_SCHEMA}.event";
     public const string NS_SYSTEM_SCHEMA_WORKFLOW = $"{NS_SYSTEM_SCHEMA}.workflow";
     public const string NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW = $"{NS_SYSTEM_SCHEMA_REFLECT}.workflow";
+    public const string NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE = $"{NS_SYSTEM_SCHEMA_REFLECT}.workflownode";
     public const string NS_SYSTEM_SCHEMA_REFLECT_EVENT = $"{NS_SYSTEM_SCHEMA_REFLECT}.event";
 
     #endregion
@@ -50,6 +51,7 @@ public static class WorkflowConstant
     public const string WORKFLOW_KIND_CALL = "call";
     public const string WORKFLOW_KIND_EVENT = "event";
     public const string WORKFLOW_KIND_INTERACTION = "interaction";
+    public const string WORKFLOW_KIND_PROCESS = "process";
 
     #endregion
 

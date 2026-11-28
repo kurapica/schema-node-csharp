@@ -33,14 +33,14 @@ public class SchemaApiDocumentFilter(IServiceProvider services) : IDocumentFilte
                         Summary = $"Schema API ({type.Name})",
                         RequestBody = new OpenApiRequestBody
                         {
-                            Content = new Dictionary<string, OpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedReq } }
+                            Content = new Dictionary<string, IOpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedReq } }
                         },
                         Responses = new OpenApiResponses
                         {
                             ["200"] = new OpenApiResponse
                             {
                                 Description = "Success",
-                                Content = new Dictionary<string, OpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedRes } }
+                                Content = new Dictionary<string, IOpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedRes } }
                             }
                         }
                     }

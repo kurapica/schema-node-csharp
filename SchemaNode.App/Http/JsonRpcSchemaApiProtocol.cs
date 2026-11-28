@@ -23,8 +23,8 @@ public class JsonRpcSchemaApiProtocol: ISchemaApiProtocol
             Type = JsonSchemaType.Object,
             Properties = new Dictionary<string, IOpenApiSchema>
             {
-                ["jsonrpc"] = new OpenApiSchema { Type = JsonSchemaType.String, Example = "2.0" },
-                ["id"] = new OpenApiSchema { Type = JsonSchemaType.String, Format="uuid", Example = Guid.NewGuid().ToString() },
+                ["jsonrpc"] = new OpenApiSchema { Type = JsonSchemaType.String, Examples = ["2.0"] },
+                ["id"] = new OpenApiSchema { Type = JsonSchemaType.String, Format="uuid", Examples = [Guid.NewGuid().ToString()] },
                 ["method"] = new OpenApiSchema { Type = JsonSchemaType.String, Format="url" },
                 ["params"] = innerSchema
             },
@@ -40,9 +40,9 @@ public class JsonRpcSchemaApiProtocol: ISchemaApiProtocol
             Type = JsonSchemaType.Object,
             Properties = new Dictionary<string, IOpenApiSchema>
             {
-                ["jsonrpc"] = new OpenApiSchema { Type = JsonSchemaType.String, Example = "2.0" },
+                ["jsonrpc"] = new OpenApiSchema { Type = JsonSchemaType.String, Examples = ["2.0"] },
                 ["id"] = new OpenApiSchema { Type = JsonSchemaType.String },
-                ["code"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Example = 0 },
+                ["code"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Examples = [0] },
                 ["error"] = new OpenApiSchema { Type = JsonSchemaType.Object, Properties = new Dictionary<string, IOpenApiSchema>
                 {
                     ["code"] = new OpenApiSchema { Type = JsonSchemaType.Integer },

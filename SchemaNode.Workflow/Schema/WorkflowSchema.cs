@@ -28,7 +28,7 @@ public sealed class WorkflowTypeKind;
 /// </summary>
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_WORKFLOW}.schema")]
 [Meta<Attach>(SCHEMA_KIND_NODE_WORKFLOW)]
-[Meta<DataNodeType>(typeof(WorkflowNode))]
+[Meta<DataNodeType>(typeof(Node.WorkflowNode))]
 [Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", $"@{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}", NODE_SELF)]
 [Meta<AccessValueTypeProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessvaluetype)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", NODE_SELF)]
 [Meta<KindProvider>(SCHEMA_KIND_NODE_FUNC_ARG)]

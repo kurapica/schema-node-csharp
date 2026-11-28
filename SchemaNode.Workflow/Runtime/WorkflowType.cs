@@ -1,6 +1,7 @@
 using System.Reactive;
 using System.Reflection;
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.Context;
 using SchemaNode.Enum.Workflow;
@@ -47,6 +48,11 @@ public sealed class WorkflowType : NodeType
     /// The workflow arguments
     /// </summary>
     public FunctionNodeArgument[] Args { get; private set; } = [];
+
+    /// <summary>
+    /// Whether the workflow is forkable
+    /// </summary>
+    public bool IsForkable => _steps.Any(s => s.Fork == true);
 
     #endregion
 
@@ -291,6 +297,36 @@ public sealed class WorkflowType : NodeType
             context.LogError(ex, "The init workflow failed");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Process the workflow streamly
+    /// </summary>
+    public async IAsyncEnumerable<WorkflowLog> ProcessWorkflowStreamAsync(SchemaContext context, object?[]? args = null, [EnumeratorCancellation] CancellationToken token = default)
+    {
+        Channel<WorkflowLog> channel = Channel.CreateUnbounded<WorkflowLog>();
+
+        try
+        {
+            WorkflowContext? ctx = null;
+            ctx = await ProcessWorkflowAsync(context, args ?? [], log =>
+            {
+                if (log.Step is null)
+                    log = new WorkflowLog(ctx!, null, ctx!.GetWorkflowStatus(), log.Message, ctx!.GetWorkflowPayload());
+                channel.Writer.TryWrite(log);
+                if (log.Step is null)
+                    channel.Writer.TryComplete();
+            }, token);
+            if (ctx is null)
+                channel.Writer.TryComplete();
+        }
+        catch (Exception ex)
+        {
+            channel.Writer.TryComplete(ex);
+        }
+
+        await foreach (var log in channel.Reader.ReadAllAsync(token))
+            yield return log;
     }
 
     #endregion

@@ -2,7 +2,10 @@ using System.Reflection;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using SchemaNode.AI.Chat;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using SchemaNode.AI.Options;
+using SchemaNode.AI.Runtime;
 using SchemaNode.Service;
 
 namespace SchemaNode.AI.Workflow;
@@ -14,7 +17,7 @@ public static class SchemaNodeAIWorkflowInjection
 {
     /// <summary>
     /// Registers the AI workflow node assembly (so the workflow engine discovers
-    /// <c>system.workflow.ai.generate</c>) and the shared chat client. <see cref="SchemaNodeChatInjection.AddSchemaChat"/>
+    /// <c>system.workflow.aigenerate</c>) and the shared chat client. <see cref="SchemaNodeChatInjection.AddSchemaChat"/>
     /// calls this automatically; a host that only runs workflows can call it directly.
     /// </summary>
     public static IServiceCollection AddSchemaAiWorkflow(
@@ -27,6 +30,12 @@ public static class SchemaNodeAIWorkflowInjection
 
         services.TryAddSingleton<IChatClient>(serviceProvider =>
             SchemaNodeChatInjection.CreateClient(serviceProvider.GetRequiredService<SchemaChatOptions>()));
+
+        services.TryAddScoped<AIChatRuntime>(static serviceProvider => new AIChatRuntime(
+            serviceProvider.GetRequiredService<SchemaChatOptions>(),
+            serviceProvider.GetRequiredService<IChatClient>(),
+            serviceProvider.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance,
+            serviceProvider.GetService<ILogger<AIChatRuntime>>() ?? NullLogger<AIChatRuntime>.Instance));
 
         return services.AddAppSchemaAssemblies(Assembly.GetExecutingAssembly());
     }

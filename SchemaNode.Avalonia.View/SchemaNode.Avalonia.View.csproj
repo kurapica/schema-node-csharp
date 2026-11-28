@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <!-- Render layer: depends on SchemaNode.Core only, never on the App layer. -->
-    <PackageReference Include="Avalonia" Version="12.1.5" />
+    <PackageReference Include="Avalonia" Version="12.2.0" />
   </ItemGroup>
 
   <ItemGroup>

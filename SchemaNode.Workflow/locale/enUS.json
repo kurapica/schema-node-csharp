@@ -80,5 +80,8 @@
   "system.workflow.cron": "Cron Expression",
   "system.workflow.interaction": "User Interaction",
   "system.workflow.node": "Workflow Node",
-  "system.workflow.waitevent": "Wait Event"
+  "system.workflow.waitevent": "Wait Event",
+  "system.workflow.process": "Call Sub Workflow",
+  "system.schema.workflow.call.workflow": "Sub workflow",
+  "system.schema.workflow.call.args": "Workflow arg"
 }
