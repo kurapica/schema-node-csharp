@@ -1,9 +1,11 @@
 ﻿using Microsoft.Extensions.Logging;
 using SchemaNode.Context;
+using SchemaNode.Enum.Workflow;
 using SchemaNode.Http;
 using SchemaNode.Property.App;
 using SchemaNode.Runtime;
 using SchemaNode.Utility;
+using SchemaNode.Workflow;
 using System.ComponentModel.DataAnnotations;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
@@ -35,12 +37,19 @@ public class ProcessWorkflowStreamApi : SchemaApi<ProcessWorkflowStreamRequest, 
         // Process workflow
         await foreach (var log in workflow.ProcessWorkflowStreamAsync(SchemaContext, request.Args?.Select(object? (p) => p).ToArray()).ConfigureAwait(false))
         {
-            if (log.Message != null)
-                yield return log.Message.ToJsonString();
-
-            if (log.Step is null)
-                yield return log.Payload.ToJson();
+            var update = new ProcessWorkflowUpdate(log.ID, GetStepName(log), log.Status, log.Message, log.Payload is IValueAccess access ? access.GetValue<object>() : log.Payload);
+            yield return update.ToJson() + "\n";
         }
+    }
+
+    string? GetStepName(WorkflowLog log)
+    {
+        if (log.Inner != null && log.Step != null)
+        {
+            return $"{log.Step.Name}.{GetStepName(log.Inner)}";
+        }
+        else
+            return log.Step?.Name;
     }
 }
 
@@ -71,3 +80,5 @@ public class ProcessWorkflowStreamRequest : SchemaApiRequest
     /// </summary>
     public string? Target { get; set; }
 }
+
+public sealed record ProcessWorkflowUpdate(Guid ID, string? Step, WorkflowStatus Status, JsonNode? Message = null, object? Payload = null);

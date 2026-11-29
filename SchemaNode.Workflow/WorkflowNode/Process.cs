@@ -65,7 +65,7 @@ public class Process<T>: BaseWorkflow,
                     break;
                 }
                 else
-                    context.LogWorkflow(log.Step, log.Message);
+                    context.LogWorkflow(this, inner: log);
             }
         }
         catch (Exception e)

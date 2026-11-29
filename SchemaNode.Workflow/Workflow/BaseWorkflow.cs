@@ -27,14 +27,14 @@ public abstract class BaseWorkflow
     /// or
     /// @"Task&lt;Session&gt; ProcessAsync&lt;Session&gt;(WorkflowContext context, Session, arg1, arg2, ...);"
     /// </summary>
-    public const string WORKFLOW_PROCESS_METHOD = "ProcessAsync";
+    internal const string WORKFLOW_PROCESS_METHOD = "ProcessAsync";
     
     #region Properties
 
     /// <summary>
     /// The workflow name
     /// </summary>
-    internal string Name { get; set; } = string.Empty;
+    public string Name { get; internal set; } = string.Empty;
 
     /// <summary>
     /// The previous workflows
@@ -94,18 +94,18 @@ public abstract class BaseWorkflow
         => context.Done(this, payload == null ? null : PayloadType?.Create(context, payload) ?? payload as IValueAccess, callback);
     
     /// <summary>
+    /// Log the workflow process info
+    /// </summary>
+    protected void LogWorkflow(WorkflowContext context, JsonNode? message, object? payload = null)
+        => context.LogWorkflow(this, message, payload);
+
+    /// <summary>
     /// Find the next workflow by name(include self)
     /// </summary>
     internal BaseWorkflow? FindByName(string name)
         => Name.Equals(name, StringComparison.OrdinalIgnoreCase)
             ? this
             : Next?.Select(next => next.FindByName(name)).OfType<BaseWorkflow>().FirstOrDefault();
-
-    /// <summary>
-    /// Log the workflow process info
-    /// </summary>
-    internal void LogWorkflow(WorkflowContext context, JsonNode? message)
-        => context.LogWorkflow(this, message);
 
     /// <summary>
     /// Whether it has forks in next nodes

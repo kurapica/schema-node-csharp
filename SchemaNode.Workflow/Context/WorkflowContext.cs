@@ -229,14 +229,14 @@ public class WorkflowContext: SchemaContext
     /// <summary>
     /// Log workflow process informations
     /// </summary>
-    public void LogWorkflow(BaseWorkflow workflow, JsonNode? message = null)
-        => _stepNotify?.OnNext(new WorkflowLog(this, workflow, GetWorkflowStatus(workflow), message));
+    public void LogWorkflow(BaseWorkflow workflow, JsonNode? message = null, object? payload = null, WorkflowLog? inner = null)
+        => _stepNotify?.OnNext(new WorkflowLog(Id, workflow, inner?.Status ?? GetWorkflowStatus(workflow), message ?? inner?.Message, payload ?? inner?.Payload ?? GetWorkflowPayload(workflow), inner));
 
     /// <summary>
     /// Log workflow process informations
     /// </summary>
-    private void LogWorkflow(JsonNode? message = null)
-        => _stepNotify?.OnNext(new WorkflowLog(this, null, GetWorkflowStatus(), message));
+    private void LogWorkflow(JsonNode? message = null, object? payload = null)
+        => _stepNotify?.OnNext(new WorkflowLog(Id, null, GetWorkflowStatus(), message, payload ?? GetWorkflowPayload()));
 
     /// <summary>
     /// Gets the payload by name
@@ -429,8 +429,7 @@ public class WorkflowContext: SchemaContext
                     }
                     else
                     {
-                        LogDebug("[WorkflowContext]{Guid} Fork skipped for existing fork key [BaseWorkflow] {Name} [ForkKey] {Key}",
-                            Id, name, forkKey);
+                        LogDebug("[WorkflowContext]{Guid} Fork skipped for existing fork key [BaseWorkflow] {Name} [ForkKey] {Key}", Id, name, forkKey);
                         return null; // skip fork
                     }
                 }
@@ -454,6 +453,9 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
+
         // schedule the workflow context for next processing
         if (!init) _scheduler.Schedule(this); 
         
@@ -474,6 +476,9 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public void Error(string name, string exception, Action<ISchemaContext>? callBack = null)
     {
+        BaseWorkflow workflow = _workflow?.FindByName(name)
+            ?? throw new InvalidOperationException($"Workflow node {name} not found in the context");
+
         WorkflowState state = GetOrCreateWorkflowState(name);
         state.Status = WorkflowStatus.Error;
         state.Error = exception;
@@ -481,6 +486,8 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
         LogError($"[WorkflowContext]{Id} Error [BaseWorkflow] {name} [Exception] {exception}");
         
         // save
@@ -507,7 +514,7 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public void Goto(string name, string? newName = null, Action<ISchemaContext>? callBack = null)
     {
-        BaseWorkflow _ = _workflow?.FindByName(name) ?? throw new InvalidOperationException($"BaseWorkflow node {name} not found in the context");
+        BaseWorkflow oldWorkflow = _workflow?.FindByName(name) ?? throw new InvalidOperationException($"BaseWorkflow node {name} not found in the context");
         BaseWorkflow? newWorkflow = newName != null 
             ? _workflow?.FindByName(newName) 
                 ?? throw new InvalidOperationException($"BaseWorkflow node {newName} not found in the context")
@@ -537,6 +544,9 @@ public class WorkflowContext: SchemaContext
 
         // call back
         Callback(name, callBack);
+
+        // Log
+        LogWorkflow(oldWorkflow);
 
         // schedule the workflow context for processing
         _scheduler.Schedule(this);
@@ -578,6 +588,8 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
         LogDebug("[WorkflowContext]{Guid} Terminate Branch [BaseWorkflow] {Name}", Id, name);
 
         // schedule the workflow context for processing
@@ -650,8 +662,11 @@ public class WorkflowContext: SchemaContext
             {
                 LogInformation($"[WorkflowContext]{Id} Processing [BaseWorkflow] {workflow.Name}");
 
-                // Process the workflow
+                // Change status
                 state.Status = WorkflowStatus.Running;
+                LogWorkflow(workflow);
+
+                // Process the workflow
                 await state.ProcessAsync(this, workflow).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -659,6 +674,7 @@ public class WorkflowContext: SchemaContext
                 // Mark error
                 state.Status = WorkflowStatus.Error;
                 state.Error = ex.GetInnermostException().Message;
+                LogWorkflow(workflow, state.Error);
             }
         }
         finally

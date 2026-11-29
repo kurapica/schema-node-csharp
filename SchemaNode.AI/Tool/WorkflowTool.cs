@@ -180,8 +180,8 @@ internal static class WorkflowExecutor
                 // The engine emits a single context level log (Step == null) when the workflow ends.
                 if (log.Step is not null) continue;
 
-                IValueAccess? payload = log.Payload as IValueAccess ?? log.Context.GetWorkflowPayload();
-                string? error = log.Context.GetWorkflowError();
+                IValueAccess? payload = log.Payload as IValueAccess;
+                string? error = log.Message?.ToJsonString();
                 if (payload is null && string.IsNullOrWhiteSpace(error))
                     error = $"The workflow '{workflow.Name}' finished without a payload.";
 
