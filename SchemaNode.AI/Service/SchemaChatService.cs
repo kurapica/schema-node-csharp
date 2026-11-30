@@ -135,6 +135,17 @@ public sealed class SchemaChatService
                 {
                     yield return new SchemaChatTextDelta(delta.Text);
                 }
+                else if (update is AIChatRuntimeWorkflowLog workflowLog)
+                {
+                    yield return new SchemaChatWorkflowLog(
+                        workflowLog.Tool,
+                        workflowLog.Workflow,
+                        workflowLog.WorkflowId,
+                        workflowLog.Step,
+                        workflowLog.Status.ToString(),
+                        workflowLog.Message,
+                        workflowLog.Payload);
+                }
                 else if (update is AIChatRuntimeCompleted completed)
                 {
                     result = completed.Result;

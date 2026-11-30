@@ -1,4 +1,4 @@
-﻿using SchemaNode.Node;
+﻿﻿using SchemaNode.Node;
 using SchemaNode.Utility;
 using SchemaNode.Avalonia.AppView;
 using SchemaNode.Avalonia.View;

@@ -1,6 +1,7 @@
 using System.Reactive;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.Context;
@@ -122,6 +123,38 @@ public sealed class WorkflowType : NodeType
                 Error ??= WorkflowErrorCodes.WORKFLOW_NODE_VALUE_TYPE_NOT_VALID;
         }
         _refTypes = refTypes.Count == 0 ? null : refTypes.ToArray();
+
+        // Validate the graph shape on load, a broken definition must not fail while processing
+        HashSet<string> stepNames = new(StringComparer.Ordinal);
+        foreach (WorkflowStepSchema node in _steps)
+        {
+            if (string.IsNullOrWhiteSpace(node.Name) || !stepNames.Add(node.Name))
+            {
+                Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
+                return;
+            }
+        }
+
+        int entryCount = 0;
+        foreach (WorkflowStepSchema node in _steps)
+        {
+            if (node.Previous is not { Length: > 0 })
+            {
+                entryCount++;
+                continue;
+            }
+
+            foreach (string previous in node.Previous)
+            {
+                if (stepNames.Contains(previous)) continue;
+                Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
+                return;
+            }
+        }
+
+        // should have only one entry node, no entry means a cycle
+        if (_steps.Length > 0 && entryCount != 1)
+            Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
     }
 
     public override void Unload()
@@ -240,8 +273,8 @@ public sealed class WorkflowType : NodeType
                         wNode.Previous = new BaseWorkflow[node.Previous.Length];
                         for (int j = 0; j < node.Previous.Length; j++)
                         {
-                            var prevNode = workflows[node.Previous[j]]
-                                           ?? throw new InvalidOperationException($"Previous workflow node {node.Previous[j]} not found for node {node.Name}");
+                            if (!workflows.TryGetValue(node.Previous[j], out BaseWorkflow? prevNode))
+                                throw new InvalidOperationException($"Previous workflow node {node.Previous[j]} of node {node.Name} is not declared before it");
                             wNode.Previous[j] = prevNode;
                             prevNode.Next ??= [];
                             prevNode.Next = prevNode.Next.Append(wNode).ToArray();
@@ -320,7 +353,13 @@ public sealed class WorkflowType : NodeType
                     channel.Writer.TryComplete();
             }, token);
             if (ctx is null)
+            {
+                // the workflow can't be started, report the definition error instead of completing silently
+                if (!string.IsNullOrWhiteSpace(Error))
+                    channel.Writer.TryWrite(new WorkflowLog(Guid.Empty, null, WorkflowStatus.Error, JsonValue.Create(Error)));
+
                 channel.Writer.TryComplete();
+            }
         }
         catch (Exception ex)
         {

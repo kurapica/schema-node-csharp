@@ -1,4 +1,4 @@
-﻿using System.Windows.Input;
+﻿﻿using System.Windows.Input;
 using System.Text.Json.Nodes;
 using SchemaNode.Avalonia.Man.Infrastructure;
 using SchemaNode.Avalonia.Man.Navigation;

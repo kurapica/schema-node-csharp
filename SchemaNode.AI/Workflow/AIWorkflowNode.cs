@@ -20,7 +20,7 @@ namespace SchemaNode.AI.Workflow;
 /// by the unified <see cref="AIChatRuntime"/>.
 /// </summary>
 [Meta<Property.Workflow.WorkflowKind>(WORKFLOW_KIND_AI)]
-[Meta<SchemaType>(NS_SYSTEM_WORKFLOW_AI_GENERATE)]
+[Meta<SchemaType>(NS_SYSTEM_WORKFLOW_AI_NODE)]
 [Meta<OfNodeKind>(NODE_KIND_WORKFLOW_NODE)]
 public sealed class AIWorkflowNode<T>
     : BaseWorkflow, IWorkflowSettings<AIWorkflowSettings>, IWorkflowSession<AIWorkflowSession>, IWorkflowPayload<T>

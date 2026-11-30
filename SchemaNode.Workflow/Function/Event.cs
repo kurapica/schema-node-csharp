@@ -1,4 +1,4 @@
-﻿using SchemaNode.Attribute;
+﻿﻿using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Property.Core;
 using static SchemaNode.Utility.WorkflowConstant;

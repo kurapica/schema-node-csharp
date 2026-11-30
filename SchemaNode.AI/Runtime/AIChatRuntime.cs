@@ -1,14 +1,18 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using SchemaNode.AI.Contract;
 using SchemaNode.AI.Options;
 using SchemaNode.AI.Prompt;
 using SchemaNode.AI.Tool;
+using SchemaNode.AI.Utility;
 using SchemaNode.Context;
+using SchemaNode.Enum.Workflow;
 using SchemaNode.Runtime;
+using SchemaNode.Workflow;
 
 namespace SchemaNode.AI.Runtime;
 
@@ -50,7 +54,7 @@ public sealed class AIChatRuntime
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
-        List<WorkflowTool> tools = await CreateToolsAsync(context, request.ToolWorkflows, cancellationToken).ConfigureAwait(false);
+        List<WorkflowTool> tools = await CreateToolsAsync(context, request.ToolWorkflows, null, cancellationToken).ConfigureAwait(false);
         List<ChatMessage> messages = await BuildMessagesAsync(context, request, tools, cancellationToken).ConfigureAwait(false);
         ChatOptions chatOptions = BuildChatOptions(request, tools);
         ToolCollector collector = new();
@@ -103,12 +107,17 @@ public sealed class AIChatRuntime
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
+        // Updates are produced by the model stream in the background so workflow logs emitted while
+        // a tool runs reach the caller immediately instead of waiting for the next model chunk.
+        Channel<AIChatRuntimeUpdate> updates = Channel.CreateUnbounded<AIChatRuntimeUpdate>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
         List<WorkflowTool> tools;
         List<ChatMessage> messages;
         AIChatRuntimeResult? prepareFailure = null;
         try
         {
-            tools = await CreateToolsAsync(context, request.ToolWorkflows, cancellationToken).ConfigureAwait(false);
+            tools = await CreateToolsAsync(context, request.ToolWorkflows, updates.Writer, cancellationToken).ConfigureAwait(false);
             messages = await BuildMessagesAsync(context, request, tools, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -130,69 +139,77 @@ public sealed class AIChatRuntime
         }
 
         ChatOptions chatOptions = BuildChatOptions(request, tools);
-        ConcurrentQueue<AIChatRuntimeUpdate> events = new();
         ToolCollector collector = new();
         using CancellationTokenSource timeout = CreateTimeoutSource(request, cancellationToken);
+        CancellationToken timeoutToken = timeout.Token;
 
-        FunctionInvokingChatClient? invoking = tools.Count == 0 ? null : CreateFunctionClient(collector, events);
+        FunctionInvokingChatClient? invoking = tools.Count == 0 ? null : CreateFunctionClient(collector, updates.Writer);
         IChatClient client = invoking ?? _chatClient;
 
+        _ = Task.Run(
+            () => ProduceAsync(client, messages, chatOptions, collector, updates.Writer, request, timeoutToken, cancellationToken),
+            CancellationToken.None);
+
+        await foreach (AIChatRuntimeUpdate update in updates.Reader
+                           .ReadAllAsync(cancellationToken)
+                           .ConfigureAwait(false))
+        {
+            yield return update;
+        }
+    }
+
+    /// <summary>
+    /// Reads the model stream in the background and forwards deltas, tool progress and the final
+    /// result through <paramref name="updates"/>.
+    /// </summary>
+    private async Task ProduceAsync(
+        IChatClient client,
+        IReadOnlyList<ChatMessage> messages,
+        ChatOptions chatOptions,
+        ToolCollector collector,
+        ChannelWriter<AIChatRuntimeUpdate> updates,
+        AIChatRuntimeRequest request,
+        CancellationToken timeoutToken,
+        CancellationToken cancellationToken)
+    {
         List<string> parts = [];
         AIChatRuntimeResult? failure = null;
-        IAsyncEnumerator<ChatResponseUpdate> enumerator = client.GetStreamingResponseAsync(messages, chatOptions, timeout.Token).GetAsyncEnumerator(timeout.Token);
 
         try
         {
-            while (true)
+            await foreach (ChatResponseUpdate response in client
+                               .GetStreamingResponseAsync(messages, chatOptions, timeoutToken)
+                               .ConfigureAwait(false))
             {
-                bool hasNext;
-                try
-                {
-                    hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (OperationCanceledException)
-                {
-                    failure = Failed("timeout", $"The AI request did not answer within {GetTimeoutSeconds(request)} seconds.");
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "[AI] The streaming runtime request failed.");
-                    failure = Failed("agent_error", ex.Message);
-                    break;
-                }
+                string? text = response.Text;
+                if (string.IsNullOrEmpty(text)) continue;
 
-                if (!hasNext) break;
-
-                foreach (AIChatRuntimeUpdate item in Drain(events))
-                    yield return item;
-
-                string? text = enumerator.Current.Text;
-                if (!string.IsNullOrEmpty(text))
-                {
-                    parts.Add(text);
-                    yield return new AIChatRuntimeDelta(text);
-                }
+                parts.Add(text);
+                updates.TryWrite(new AIChatRuntimeDelta(text));
             }
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
+            updates.TryComplete(new OperationCanceledException(cancellationToken));
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            failure = Failed("timeout", $"The AI request did not answer within {GetTimeoutSeconds(request)} seconds.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[AI] The streaming runtime request failed.");
+            failure = Failed("agent_error", ex.Message);
         }
 
-        foreach (AIChatRuntimeUpdate item in Drain(events))
-            yield return item;
-
-        yield return new AIChatRuntimeCompleted(failure ?? new AIChatRuntimeResult
+        updates.TryWrite(new AIChatRuntimeCompleted(failure ?? new AIChatRuntimeResult
         {
             Text = string.Concat(parts),
             ToolCalls = collector.Calls.ToArray(),
             ToolErrors = collector.Errors.ToArray(),
-        });
+        }));
+        updates.TryComplete();
     }
 
     private async Task<List<ChatMessage>> BuildMessagesAsync(
@@ -235,6 +252,7 @@ public sealed class AIChatRuntime
     private async Task<List<WorkflowTool>> CreateToolsAsync(
         SchemaContext context,
         IReadOnlyList<string> workflowNames,
+        ChannelWriter<AIChatRuntimeUpdate>? updates,
         CancellationToken cancellationToken)
     {
         List<WorkflowTool> tools = [];
@@ -265,8 +283,18 @@ public sealed class AIChatRuntime
                 continue;
             }
 
-            WorkflowTool tool = new(context, workflow, UniqueToolName(workflow.Name, usedNames));
-            tools.Add(tool);
+            string toolName = UniqueToolName(workflow.Name, usedNames);
+            Action<WorkflowLog>? logSink = updates is null
+                ? null
+                : log => updates.TryWrite(new AIChatRuntimeWorkflowLog(
+                    toolName,
+                    workflow.Name,
+                    log.ID,
+                    GetStepName(log),
+                    log.Status,
+                    log.Message,
+                    SchemaChatJson.ToJsonNode(log.Payload)));
+            tools.Add(new WorkflowTool(context, workflow, toolName, logSink));
         }
 
         return tools;
@@ -309,7 +337,7 @@ public sealed class AIChatRuntime
 
     private FunctionInvokingChatClient CreateFunctionClient(
         ToolCollector collector,
-        ConcurrentQueue<AIChatRuntimeUpdate>? events)
+        ChannelWriter<AIChatRuntimeUpdate>? updates)
     {
         FunctionInvokingChatClient client = new(_chatClient, _loggerFactory)
         {
@@ -320,7 +348,7 @@ public sealed class AIChatRuntime
                 string name = invocation.CallContent.Name;
                 collector.Calls.Enqueue(name);
                 string? workflow = (invocation.Function as WorkflowTool)?.Workflow;
-                events?.Enqueue(new AIChatRuntimeToolStarted(name, workflow));
+                updates?.TryWrite(new AIChatRuntimeToolStarted(name, workflow));
 
                 try
                 {
@@ -339,13 +367,13 @@ public sealed class AIChatRuntime
                         }
                     }
 
-                    events?.Enqueue(new AIChatRuntimeToolCompleted(name, output, null));
+                    updates?.TryWrite(new AIChatRuntimeToolCompleted(name, output, null));
                     return value;
                 }
                 catch (Exception ex)
                 {
                     collector.Errors.Enqueue($"{name}: {ex.Message}");
-                    events?.Enqueue(new AIChatRuntimeToolCompleted(name, null, ex.Message));
+                    updates?.TryWrite(new AIChatRuntimeToolCompleted(name, null, ex.Message));
                     throw;
                 }
             },
@@ -389,10 +417,16 @@ public sealed class AIChatRuntime
     private int GetTimeoutSeconds(AIChatRuntimeRequest request)
         => request.TimeoutSeconds ?? _options.RequestTimeoutSeconds;
 
-    private static IEnumerable<AIChatRuntimeUpdate> Drain(ConcurrentQueue<AIChatRuntimeUpdate> events)
+    /// <summary>
+    /// Builds the dotted step name for a log, including the steps of nested workflow calls
+    /// (for example <c>outer.inner</c>).
+    /// </summary>
+    private static string? GetStepName(WorkflowLog log)
     {
-        while (events.TryDequeue(out AIChatRuntimeUpdate? item))
-            yield return item;
+        if (log.Inner is not null && log.Step is not null)
+            return $"{log.Step.Name}.{GetStepName(log.Inner)}";
+
+        return log.Step?.Name;
     }
 
     private static AIChatRuntimeResult Failed(string code, string message)
@@ -499,6 +533,19 @@ public sealed record AIChatRuntimeToolStarted(string Tool, string? Workflow) : A
 
 /// <summary>A workflow tool completed and produced its payload.</summary>
 public sealed record AIChatRuntimeToolCompleted(string Tool, JsonNode? Output, string? Error) : AIChatRuntimeUpdate;
+
+/// <summary>
+/// One log emitted by a workflow tool while it runs. <paramref name="Step"/> is null for the
+/// workflow level log and dotted for nested calls.
+/// </summary>
+public sealed record AIChatRuntimeWorkflowLog(
+    string Tool,
+    string Workflow,
+    Guid WorkflowId,
+    string? Step,
+    WorkflowStatus Status,
+    JsonNode? Message,
+    JsonNode? Payload) : AIChatRuntimeUpdate;
 
 /// <summary>The final result of the turn.</summary>
 public sealed record AIChatRuntimeCompleted(AIChatRuntimeResult Result) : AIChatRuntimeUpdate;

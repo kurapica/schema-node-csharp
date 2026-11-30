@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Nodes;
 using SchemaNode.AI.Contract;
 using SchemaNode.Http;
 
@@ -95,6 +96,19 @@ public sealed record SchemaChatStarted(string ConversationId) : SchemaChatUpdate
 
 /// <summary>A chunk of streamed assistant text.</summary>
 public sealed record SchemaChatTextDelta(string Text) : SchemaChatUpdate;
+
+/// <summary>
+/// One log emitted by a workflow tool while it runs. <see cref="Step"/> is null for the workflow
+/// level log and dotted for nested workflow calls.
+/// </summary>
+public sealed record SchemaChatWorkflowLog(
+    string Tool,
+    string Workflow,
+    Guid WorkflowId,
+    string? Step,
+    string Status,
+    JsonNode? Message,
+    JsonNode? Payload) : SchemaChatUpdate;
 
 /// <summary>The final assistant response.</summary>
 public sealed record SchemaChatCompleted(ChatSchemaResponse Response) : SchemaChatUpdate;

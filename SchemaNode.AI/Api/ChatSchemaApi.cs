@@ -46,8 +46,7 @@ public class ChatSchemaStreamApi : SchemaApi<ChatSchemaStreamRequest, ChatSchema
         bool cancelled = false;
         string? failure = null;
 
-        IAsyncEnumerator<SchemaChatUpdate> enumerator =
-            service.ExecuteStreamAsync(request, owner, cancellationToken).GetAsyncEnumerator(cancellationToken);
+        IAsyncEnumerator<SchemaChatUpdate> enumerator = service.ExecuteStreamAsync(request, owner, cancellationToken).GetAsyncEnumerator(cancellationToken);
 
         try
         {
@@ -100,8 +99,7 @@ public class ChatSchemaStreamApi : SchemaApi<ChatSchemaStreamRequest, ChatSchema
             yield break;
         }
 
-        yield return CreateSseFrame("error",
-            JsonSerializer.Serialize(new { code = "agent_error", message = failure }, SchemaChatJson.Options));
+        yield return CreateSseFrame("error",JsonSerializer.Serialize(new { code = "agent_error", message = failure }, SchemaChatJson.Options));
     }
 
     /// <summary>
@@ -110,14 +108,20 @@ public class ChatSchemaStreamApi : SchemaApi<ChatSchemaStreamRequest, ChatSchema
     /// </summary>
     private static string? CreateFrame(SchemaChatUpdate update) => update switch
     {
-        SchemaChatStarted started => CreateSseFrame("meta",
-            JsonSerializer.Serialize(new { conversationId = started.ConversationId }, SchemaChatJson.Options)),
-        SchemaChatTextDelta delta => CreateSseFrame("delta",
-            JsonSerializer.Serialize(new { text = delta.Text }, SchemaChatJson.Options)),
-        SchemaChatCompleted completed => CreateSseFrame("result",
-            JsonSerializer.Serialize(completed.Response, SchemaChatJson.Options)),
-        SchemaChatFailed failed => CreateSseFrame("error",
-            JsonSerializer.Serialize(new { code = failed.Code, message = failed.Message }, SchemaChatJson.Options)),
+        SchemaChatStarted started => CreateSseFrame("meta", JsonSerializer.Serialize(new { conversationId = started.ConversationId }, SchemaChatJson.Options)),
+        SchemaChatTextDelta delta => CreateSseFrame("delta", JsonSerializer.Serialize(new { text = delta.Text }, SchemaChatJson.Options)),
+        SchemaChatWorkflowLog workflow => CreateSseFrame("workflow", JsonSerializer.Serialize(new
+            {
+                tool = workflow.Tool,
+                workflow = workflow.Workflow,
+                workflowId = workflow.WorkflowId,
+                step = workflow.Step,
+                status = workflow.Status,
+                message = workflow.Message,
+                payload = workflow.Payload,
+            }, SchemaChatJson.Options)),
+        SchemaChatCompleted completed => CreateSseFrame("result", JsonSerializer.Serialize(completed.Response, SchemaChatJson.Options)),
+        SchemaChatFailed failed => CreateSseFrame("error",JsonSerializer.Serialize(new { code = failed.Code, message = failed.Message }, SchemaChatJson.Options)),
         _ => null,
     };
 

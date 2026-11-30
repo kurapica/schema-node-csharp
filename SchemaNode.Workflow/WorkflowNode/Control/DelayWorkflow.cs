@@ -15,9 +15,16 @@ public class DelayWorkflow: BaseWorkflow
     {
         Task.Run(async () =>
         {
-            if (duration > 0)
-                await Task.Delay(TimeSpan.FromMilliseconds(duration)).ConfigureAwait(false);
-            context.Done(this);
+            try
+            {
+                if (duration > 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(duration)).ConfigureAwait(false);
+                context.Done(this);
+            }
+            catch (InvalidOperationException)
+            {
+                // the workflow context was terminated while waiting, nothing left to continue
+            }
         });
         return Task.CompletedTask;
     }

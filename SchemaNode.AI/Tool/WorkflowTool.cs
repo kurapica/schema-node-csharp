@@ -26,11 +26,13 @@ internal sealed class WorkflowTool : AIFunction
     private readonly SchemaContext _context;
     private readonly WorkflowType _workflow;
     private readonly JsonElement _schema;
+    private readonly Action<WorkflowLog>? _onLog;
 
-    public WorkflowTool(SchemaContext context, WorkflowType workflow, string name)
+    public WorkflowTool(SchemaContext context, WorkflowType workflow, string name, Action<WorkflowLog>? onLog = null)
     {
         _context = context;
         _workflow = workflow;
+        _onLog = onLog;
         Name = name;
         Workflow = workflow.Name;
         Description = workflow.GetProperty<Display>()?.Value?.ToString(context) ?? $"Executes the SchemaNode workflow '{workflow.Name}' and returns its payload as JSON.";
@@ -68,7 +70,7 @@ internal sealed class WorkflowTool : AIFunction
         }
 
         WorkflowExecutionResult result = await WorkflowExecutor
-            .RunAsync(_context, _workflow, values, cancellationToken)
+            .RunAsync(_context, _workflow, values, _onLog, cancellationToken)
             .ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(result.Error))
@@ -169,6 +171,7 @@ internal static class WorkflowExecutor
         SchemaContext context,
         WorkflowType workflow,
         object?[] args,
+        Action<WorkflowLog>? onLog,
         CancellationToken cancellationToken)
     {
         try
@@ -177,15 +180,22 @@ internal static class WorkflowExecutor
                                .ProcessWorkflowStreamAsync(context, args, cancellationToken)
                                .ConfigureAwait(false))
             {
+                onLog?.Invoke(log);
+
                 // The engine emits a single context level log (Step == null) when the workflow ends.
                 if (log.Step is not null) continue;
 
-                IValueAccess? payload = log.Payload as IValueAccess;
-                string? error = log.Message?.ToJsonString();
-                if (payload is null && string.IsNullOrWhiteSpace(error))
-                    error = $"The workflow '{workflow.Name}' finished without a payload.";
+                JsonNode? payload = SchemaChatJson.ToJsonNode(log.Payload);
 
-                return new WorkflowExecutionResult(ToJson(payload), error, log.Status);
+                // an empty payload is a valid result, only a real node error is reported
+                string? error = log.Message switch
+                {
+                    JsonValue value => value.ToString(),
+                    null => null,
+                    _ => log.Message.ToJsonString(),
+                };
+
+                return new WorkflowExecutionResult(payload, error, log.Status);
             }
         }
         catch (OperationCanceledException)
@@ -199,28 +209,5 @@ internal static class WorkflowExecutor
 
         cancellationToken.ThrowIfCancellationRequested();
         return new WorkflowExecutionResult(null, $"The workflow '{workflow.Name}' ended without a terminal log.", WorkflowStatus.Error);
-    }
-
-    private static JsonNode? ToJson(IValueAccess? value)
-    {
-        if (value is null) return null;
-
-        object? raw;
-        try
-        {
-            raw = value.GetValue<object>();
-        }
-        catch
-        {
-            raw = value;
-        }
-
-        return raw switch
-        {
-            null => null,
-            JsonNode node => node.DeepClone(),
-            JsonElement element => JsonNode.Parse(element.GetRawText()),
-            _ => JsonSerializer.SerializeToNode(raw, SchemaChatJson.Options),
-        };
     }
 }

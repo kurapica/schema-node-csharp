@@ -39,7 +39,7 @@ public sealed class SchemaChatConversationStore
     }
 
     /// <summary>Creates a new conversation identifier.</summary>
-    public static string NewId() => Guid.NewGuid().ToString("N");
+    public static string NewId() => Guid.CreateVersion7().ToString("N");
 
     /// <summary>
     /// Gets the stored messages for a conversation owned by <paramref name="owner"/>.

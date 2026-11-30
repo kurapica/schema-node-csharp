@@ -42,9 +42,9 @@ public static class SystemReflectWorkflow
     {
         var returnType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false) : null;
         if (returnType == null) return true;
-        var nodeType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<FunctionType>(workflow).ConfigureAwait(false) : null;
-        if (nodeType == null) return false;
-        return nodeType?.Return != null && returnType != null && (nodeType.Return.IsAssignableTo(returnType));
+        var workflowType = !string.IsNullOrWhiteSpace(workflow) ? await context.GetNodeTypeAsync<Runtime.WorkflowType>(workflow).ConfigureAwait(false) : null;
+        if (workflowType == null) return false;
+        return workflowType.Payload != null && workflowType.Payload.IsAssignableTo(returnType);
     }
 
     /// <summary>

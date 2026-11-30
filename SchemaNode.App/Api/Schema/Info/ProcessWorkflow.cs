@@ -35,7 +35,13 @@ public class ProcessWorkflowApi : SchemaApi<ProcessWorkflowRequest, ProcessWorkf
         await foreach (var log in workflow.ProcessWorkflowStreamAsync(SchemaContext, request.Args?.Select(object? (p) => p).ToArray()).ConfigureAwait(false))
         {
             if (log.Step is null)
+            {
+                // the payload may be empty, the node error (if any) is carried by the terminal log message
+                if (log.Message is not null)
+                    Logger.LogError("[Api]ProcessWorkflow [{name}] ended with an error [{message}]", request.Name, log.Message.ToJsonString());
+
                 return new ProcessWorkflowResponse { Result = log.Payload?.ToJsonNode() };
+            }
         }
 
         return new ProcessWorkflowResponse

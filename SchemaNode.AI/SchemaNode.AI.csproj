@@ -24,4 +24,8 @@
     <ProjectReference Include="..\SchemaNode.Core\SchemaNode.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Type\" />
+  </ItemGroup>
+
 </Project>

@@ -30,8 +30,8 @@ public class DefaultEventDispatcher : IEventDispatcher<BaseEvent>
             });
         }
 
-        // global subjects
-        if (_globalEventSubjects.TryGetValue(@event.GetType(), out var globalSubject))
+        // global subjects (use the normalized type so open generic subscriptions still match)
+        if (_globalEventSubjects.TryGetValue(eventType, out var globalSubject))
         {
             Task.Run(async () =>
             {
@@ -46,7 +46,8 @@ public class DefaultEventDispatcher : IEventDispatcher<BaseEvent>
     /// </summary>
     public IDisposable SubscribeEvent<TE>(Type eventType, Action<TE> onEvent) where TE : BaseEvent
     {
-        eventType = eventType.GetGenericTypeDefinition() ?? eventType;
+        // GetGenericTypeDefinition throws for non-generic types, and most events (e.g. SchemaCreateEvent) are plain classes
+        eventType = eventType.IsGenericType ? eventType.GetGenericTypeDefinition() : eventType;
         var subject = _globalEventSubjects.GetOrAdd(eventType, _ => new Subject<BaseEvent>());
         return subject.SubscribeOn(Scheduler.Default).Subscribe(e => onEvent((TE)e));
     }
@@ -62,7 +63,8 @@ public class DefaultEventDispatcher : IEventDispatcher<BaseEvent>
         if (string.IsNullOrEmpty(root) || root == "*" || root == "#")
             return SubscribeEvent(eventType, onEvent);
 
-        eventType = eventType.GetGenericTypeDefinition() ?? eventType;
+        // GetGenericTypeDefinition throws for non-generic types, and most events (e.g. SchemaCreateEvent) are plain classes
+        eventType = eventType.IsGenericType ? eventType.GetGenericTypeDefinition() : eventType;
         var topicSubjects = _topicEventSubjects.GetOrAdd(eventType, _ => new ConcurrentDictionary<string, Subject<BaseEvent>>());
         var subject = topicSubjects.GetOrAdd(root, _ => new Subject<BaseEvent>());
         return subject.SubscribeOn(Scheduler.Default).Subscribe(e => onEvent((TE)e));

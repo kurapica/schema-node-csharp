@@ -14,5 +14,5 @@ public static class Constant
     /// The AI workflow node type. Kept out of <see cref="NS_SYSTEM_WORKFLOW_AI"/> so it does not
     /// shadow the settings and session schemas that live under that namespace.
     /// </summary>
-    public const string NS_SYSTEM_WORKFLOW_AI_GENERATE = $"{NS_SYSTEM_WORKFLOW}.aigenerate";
+    public const string NS_SYSTEM_WORKFLOW_AI_NODE = $"{NS_SYSTEM_WORKFLOW_AI}.node";
 }

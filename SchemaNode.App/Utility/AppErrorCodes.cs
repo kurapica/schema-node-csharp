@@ -1,4 +1,4 @@
-﻿using SchemaNode.Attribute;
+﻿﻿using SchemaNode.Attribute;
 using SchemaNode.Property.Record;
 
 namespace SchemaNode.Utility;
