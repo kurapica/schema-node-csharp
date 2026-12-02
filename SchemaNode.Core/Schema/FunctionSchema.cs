@@ -1,24 +1,25 @@
 ﻿﻿using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Enum;
+using SchemaNode.Function;
+using SchemaNode.Node;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
-using SchemaNode.Runtime;
-using SchemaNode.Service;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
-using SchemaNode.Function;
-using SchemaNode.Node;
 using SchemaNode.Property.String;
 using SchemaNode.Property.Struct;
-using static SchemaNode.Utility.Constant;
+using SchemaNode.Relation;
+using SchemaNode.Runtime;
+using SchemaNode.Service;
 using SchemaNode.Utility;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using static SchemaNode.Utility.Constant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
 using NodeType = SchemaNode.Property.Core.NodeType;
 using Object = SchemaNode.Scalar.Object;
 using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
-using SchemaNode.Relation;
 
 namespace SchemaNode.Schema;
 
@@ -98,6 +99,15 @@ public sealed class FunctionProperty : Property<FunctionSchema>
         schema.CombineProperties(otherSchema, runtime, SCHEMA_KIND_NODE_FUNCTION);
         SetValue(schema);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_FUNCTION) as FunctionSchema;
+        intro!.Args = intro.Args?.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_FUNC_ARG) as FuncArg ?? p).ToArray();
+        return intro.ToJsonNode();
     }
 }
 

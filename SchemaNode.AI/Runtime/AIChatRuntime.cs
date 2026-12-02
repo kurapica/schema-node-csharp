@@ -26,11 +26,23 @@ namespace SchemaNode.AI.Runtime;
 /// </summary>
 public sealed class AIChatRuntime
 {
+    /// <summary>
+    /// Built-in public tools exposed to every conversation. The introspection functions let the
+    /// model discover prototypes, kinds and type schemas at runtime; they are always merged with
+    /// the host configured <see cref="SchemaChatOptions.ToolWorkflows"/>.
+    /// </summary>
+    private static readonly string[] DefaultToolWorkflows =
+    [
+        "system.schema.introspection.getentrykinds",
+        "system.schema.introspection.getkindinfo",
+        "system.schema.introspection.getkindproperties",
+        "system.schema.introspection.getschema",
+    ];
+
     private readonly SchemaChatOptions _options;
     private readonly IChatClient _chatClient;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<AIChatRuntime> _logger;
-    private string? _publicPrompt;
 
     /// <summary>Creates the runtime.</summary>
     public AIChatRuntime(
@@ -57,7 +69,7 @@ public sealed class AIChatRuntime
         ArgumentNullException.ThrowIfNull(request);
 
         List<SchemaTool> tools = await CreateToolsAsync(context, request.ToolWorkflows, null, cancellationToken).ConfigureAwait(false);
-        List<ChatMessage> messages = await BuildMessagesAsync(context, request, tools, cancellationToken).ConfigureAwait(false);
+        List<ChatMessage> messages = BuildMessages(context, request);
         ChatOptions chatOptions = BuildChatOptions(request, tools);
         ToolCollector collector = new();
 
@@ -120,7 +132,7 @@ public sealed class AIChatRuntime
         try
         {
             tools = await CreateToolsAsync(context, request.ToolWorkflows, updates.Writer, cancellationToken).ConfigureAwait(false);
-            messages = await BuildMessagesAsync(context, request, tools, cancellationToken).ConfigureAwait(false);
+            messages = BuildMessages(context, request);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -214,20 +226,17 @@ public sealed class AIChatRuntime
         updates.TryComplete();
     }
 
-    private async Task<List<ChatMessage>> BuildMessagesAsync(
+    private List<ChatMessage> BuildMessages(
         SchemaContext context,
-        AIChatRuntimeRequest request,
-        IReadOnlyList<SchemaTool> tools,
-        CancellationToken cancellationToken)
+        AIChatRuntimeRequest request)
     {
-        _publicPrompt ??= await AIPromptBuilder.BuildPublicPromptAsync(context, _options, cancellationToken)
-            .ConfigureAwait(false);
+        List<ChatMessage> messages = [];
 
-        List<ChatMessage> messages =
-        [
-            new ChatMessage(ChatRole.System, _publicPrompt),
-            new ChatMessage(ChatRole.System, AIPromptBuilder.BuildDynamicPrompt(request, tools, _options)),
-        ];
+        // The final prompt has three parts only: the shared public prompt, the prompt supplied by
+        // the request, and the tool definitions carried by the tool objects themselves.
+        string publicPrompt = AIPromptBuilder.BuildPublicPrompt(context);
+        if (!string.IsNullOrWhiteSpace(publicPrompt))
+            messages.Add(new ChatMessage(ChatRole.System, publicPrompt));
 
         if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
             messages.Add(new ChatMessage(ChatRole.System, request.SystemInstruction.Trim()));
@@ -262,7 +271,10 @@ public sealed class AIChatRuntime
         // The public tools apply to every conversation; a schemaType context also hides the schemaType
         // that hosts the current call, so an AI node can never invoke itself as a tool.
         string? hostingWorkflow = (context as WorkflowContext)?.WorkflowType?.Name;
-        IReadOnlyList<string> names = ResolveToolWorkflows(_options.ToolWorkflows, workflowNames, hostingWorkflow);
+        IReadOnlyList<string> names = ResolveToolWorkflows(
+            DefaultToolWorkflows.Concat(_options.ToolWorkflows),
+            workflowNames,
+            hostingWorkflow);
         if (names.Count == 0) return tools;
 
         HashSet<string> usedNames = new(StringComparer.OrdinalIgnoreCase);

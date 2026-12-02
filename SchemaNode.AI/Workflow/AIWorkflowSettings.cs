@@ -13,7 +13,7 @@ namespace SchemaNode.AI.Workflow;
 public sealed class AIWorkflowSettings
 {
     /// <summary>
-    /// Optional system instruction prepended to the built-in JSON-generation instruction.
+    /// Optional system instruction supplied to the model.
     /// </summary>
     public string? SystemPrompt { get; set; }
 
@@ -27,34 +27,22 @@ public sealed class AIWorkflowSettings
     /// object, or the payload of an upstream workflow node.
     /// </summary>
     public AIWorkflowPromptSource[]? Prompts { get; set; }
-
-    /// <summary>
-    /// Additional generation attempts after a validation failure. Defaults to the chat options.
-    /// </summary>
-    public int? MaxRetries { get; set; }
-
-    /// <summary>
-    /// Optional cap for the target schema description injected into the prompt.
-    /// </summary>
-    public int? MaxMetadataChars { get; set; }
 }
 
 /// <summary>
-/// The workflow session state for the AI node. It records the number of model calls and the
-/// last validation error, which is useful when a workflow is inspected after a failure.
+/// The workflow session state for the AI node. It records the last error, which is useful when a
+/// workflow is inspected after a failure.
 /// </summary>
 [Meta<SchemaType>($"{NS_SYSTEM_WORKFLOW_AI}.session")]
 public sealed class AIWorkflowSession
 {
-    /// <summary>The number of model calls made by this node.</summary>
-    public int Attempts { get; set; }
-
-    /// <summary>The last validation error, null after a successful run.</summary>
+    /// <summary>The last error, null after a successful run.</summary>
     public string? LastError { get; set; }
 }
 
 /// <summary>
-/// One prompt source. The source is rendered as a labeled block in the user prompt.
+/// One prompt source. Literal text becomes a labeled block in the instruction; context and
+/// payload sources become structured data blocks.
 /// </summary>
 [Meta<SchemaType>("system.workflow.ai.prompt")]
 public sealed class AIWorkflowPromptSource

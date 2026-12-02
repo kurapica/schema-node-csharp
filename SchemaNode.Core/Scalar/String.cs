@@ -43,3 +43,9 @@ public class Language: String;
 [Meta<SchemaType>(NS_SYSTEM_IDENTIFIER)]
 [Meta<UpLimitString>(PRIMARY_KEY_MAX_LEN)]
 public class Identifier: String;
+
+/// <summary>
+/// Represents the prompt for AI
+/// </summary>
+[Meta<SchemaType>(NS_SYSTEM_PROMPT)]
+public class Prompt: String;

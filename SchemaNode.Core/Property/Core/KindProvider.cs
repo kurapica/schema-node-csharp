@@ -1,6 +1,8 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Property;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Property.Core;
@@ -13,4 +15,7 @@ namespace SchemaNode.Property.Core;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public sealed class KindProvider: Property<string>;
+public sealed class KindProvider: Property<string>
+{
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
+}

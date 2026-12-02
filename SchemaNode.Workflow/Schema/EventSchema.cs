@@ -1,4 +1,5 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Function;
 using SchemaNode.Generator;
 using SchemaNode.Property;
@@ -8,8 +9,10 @@ using SchemaNode.Property.Property;
 using SchemaNode.Property.Record;
 using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
-using static SchemaNode.Utility.WorkflowConstant;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
+using static SchemaNode.Utility.WorkflowConstant;
 using NodeType = SchemaNode.Property.Core.NodeType;
 using RuntimeEventType = SchemaNode.Runtime.EventType;
 using SchemaType = SchemaNode.Property.Core.SchemaType;
@@ -49,7 +52,17 @@ public sealed class EventSchema: PropertyOwner
 [Meta<ReadOnly>(true)] // Only system event schema allowed
 [Meta<NoInherit>(true)]
 [Relation<Visible, Call>("event", NS_SYSTEM_LOGIC_EQ, $"@{nameof(NodeSchema.Kind)}", NODE_KIND_EVENT)]
-public sealed class EventProperty: Property<EventSchema>;
+public sealed class EventProperty: Property<EventSchema>
+{
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_EVENT) as EventSchema;
+        intro!.Args = intro.Args?.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_FUNC_ARG) as FuncArg ?? p).ToArray();
+        return intro.ToJsonNode();
+    }
+}
 
 /// <summary>
 /// Represents the event type

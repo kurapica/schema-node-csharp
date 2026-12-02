@@ -77,7 +77,9 @@ internal static class Extension
                 ? (node.TryGetValue(out JsonNode? jnode) 
                     ? jnode!.ToString() 
                     : "") 
-                : JsonSerializer.Serialize(value, DefaultJsonOptions);
+                : value is not null 
+                    ? JsonSerializer.Serialize(value, value.GetType(), DefaultJsonOptions)
+                    : "";
 
     internal static JsonNode? ToJsonNode<T>(this T? value, bool noError = false)
     {
@@ -86,7 +88,7 @@ internal static class Extension
             if (value == null) return null;
             if (value is IValueAccess node) return node.TryGetValue(out JsonNode? jsonNode) ? jsonNode : null;
             if (value is JsonNode) return ((JsonNode?)(object)value)?.DeepClone();
-            return JsonSerializer.SerializeToNode(value, DefaultJsonOptions);
+            return JsonSerializer.SerializeToNode(value, value.GetType(), DefaultJsonOptions);
         }
         catch 
         {

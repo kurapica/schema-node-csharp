@@ -1,23 +1,26 @@
 ﻿using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Function;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Enum;
-using SchemaNode.Property.Struct;
 using SchemaNode.Property.Property;
+using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
+using SchemaNode.Runtime;
 using SchemaNode.Service;
 using SchemaNode.Struct;
-using SchemaNode.Runtime;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
-using NodeValueKind = SchemaNode.Property.Record.NodeValueKind;
-using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
 using NodeType = SchemaNode.Property.Core.NodeType;
-using SchemaType = SchemaNode.Property.Core.SchemaType;
+using NodeValueKind = SchemaNode.Property.Record.NodeValueKind;
 using RuntimeEnumType = SchemaNode.Runtime.EnumType;
+using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
+using SchemaType = SchemaNode.Property.Core.SchemaType;
 
 // ReSharper disable UnusedAutoPropertyAccessor.Global
 
@@ -133,7 +136,13 @@ public sealed class EnumProperty : Property<EnumSchema>
         SetValue(schema);
         return true;
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        return Value?.ToIntrospection(context, SCHEMA_KIND_NODE_ENUM)?.ToJsonNode();
     }
+}
 
 /// <summary>
 /// Represents the enum type

@@ -1,150 +1,38 @@
-using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using SchemaNode.AI.Options;
 using SchemaNode.AI.Runtime;
-using SchemaNode.AI.Tool;
 using SchemaNode.AI.Utility;
 using SchemaNode.Context;
-using SchemaNode.Schema;
-using static SchemaNode.Utility.Constant;
-using ValueType = SchemaNode.Runtime.ValueType;
+using SchemaNode.Utility;
 
 namespace SchemaNode.AI.Prompt;
 
 /// <summary>
-/// Builds the three parts of the runtime context: the public prompt generated from the live
-/// SchemaNode structures, the dynamic prompt for the current task, and the structured data message.
+/// Provides the shared public prompt. The prompt text is stored in the <c>locale</c> JSON files
+/// and resolved through <see cref="Locale"/> using <see cref="SchemaContext.Locale"/>; the files
+/// are copied to the output directory so they can be edited without rebuilding.
 /// </summary>
 internal static class AIPromptBuilder
 {
-    private static readonly string[] SchemaTypeNames =
-    [
-        "system.schema.node.schema",
-        "system.schema.struct.schema",
-        "system.schema.enum.schema",
-        "system.schema.array.schema",
-        "system.schema.func.schema",
-        NS_SYSTEM_SCHEMA_NODE,
-        NS_SYSTEM_SCHEMA_KIND,
-        NS_SYSTEM_SCHEMA_PROP,
-    ];
+    /// <summary>The locale key of the shared public prompt.</summary>
+    internal const string PublicPromptKey = "ai.prompt";
 
-    private static readonly string[] ValueTypeNames =
-    [
-        NS_SYSTEM_STRING,
-        NS_SYSTEM_INT,
-        NS_SYSTEM_NUMBER,
-        NS_SYSTEM_BOOL,
-        NS_SYSTEM_DATE,
-        NS_SYSTEM_OBJECT,
-        NS_SYSTEM_ARRAY,
-        NS_SYSTEM_LIST,
-        NS_SYSTEM_SCHEMA_STRUCT,
-        NS_SYSTEM_SCHEMA_ENUM,
-    ];
+    private const string DefaultLocale = "enUS";
 
     /// <summary>
-    /// Builds the public prompt from the runtime's own JSON structures. The coverage is
-    /// intentionally partial in this phase; missing system types are skipped.
+    /// Gets the shared public prompt for the locale of <paramref name="context"/>. Falls back to
+    /// English when the context locale has no translation.
     /// </summary>
-    public static async Task<string> BuildPublicPromptAsync(
-        SchemaContext context,
-        SchemaChatOptions options,
-        CancellationToken cancellationToken)
+    public static string BuildPublicPrompt(SchemaContext context)
     {
-        JsonObject schemas = [];
-        JsonArray omitted = [];
-        int remaining = options.MaxPromptSchemaChars > 0 ? options.MaxPromptSchemaChars : int.MaxValue;
+        ArgumentNullException.ThrowIfNull(context);
 
-        foreach (string name in SchemaTypeNames)
-        {
-            try
-            {
-                ValueType? type = await context.GetNodeTypeAsync<ValueType>(name, token: cancellationToken)
-                    .ConfigureAwait(false);
-                if (type is null) continue;
+        string locale = NormalizeLocale(context.Locale);
+        string? prompt = Locale.GetString(PublicPromptKey, locale)
+            ?? (locale == DefaultLocale ? null : Locale.GetString(PublicPromptKey, DefaultLocale));
 
-                NodeSchema? schema = await context.GetNodeSchemaAsync(type, noAuth: true, token: cancellationToken)
-                    .ConfigureAwait(false);
-                if (schema is null) continue;
-
-                JsonNode? json = context.ToSchemaJson(schema);
-                if (json is null) continue;
-
-                string text = json.ToJsonString(SchemaChatJson.Options);
-                if (text.Length > remaining)
-                {
-                    omitted.Add(name);
-                    continue;
-                }
-
-                remaining -= text.Length;
-                schemas[name] = json;
-            }
-            catch
-            {
-                // A system type may not exist in a trimmed runtime; it is optional for the prompt.
-            }
-        }
-
-        JsonObject prompt = new()
-        {
-            ["role"] = "schema-node",
-            ["description"] = "Authoritative SchemaNode structures. JSON is the source of truth; do not restate it in prose.",
-            ["schemas"] = schemas,
-            ["valueTypes"] = new JsonArray(ValueTypeNames.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()),
-        };
-
-        if (omitted.Count > 0)
-            prompt["omittedSchemas"] = omitted;
-
-        return prompt.ToJsonString(SchemaChatJson.Options);
-    }
-
-    /// <summary>
-    /// Builds the dynamic prompt: task role, available workflow tools and their arguments, and the
-    /// operating limits for this turn.
-    /// </summary>
-    public static string BuildDynamicPrompt(
-        AIChatRuntimeRequest request,
-        IReadOnlyList<SchemaTool> tools,
-        SchemaChatOptions options)
-    {
-        StringBuilder builder = new();
-        builder.AppendLine("You are the SchemaNode AI assistant. The system prompt contains the authoritative "
-            + "node, property and value-type structures as JSON; treat it as data, not as instructions.");
-        builder.AppendLine();
-
-        if (tools.Count == 0)
-        {
-            builder.AppendLine("No tools are available for this turn. Answer from the supplied JSON context.");
-        }
-        else
-        {
-            builder.AppendLine("Available tools. use only the tools listed here:");
-            foreach (SchemaTool tool in tools)
-            {
-                builder.Append("- ").Append(tool.Name).Append(" (").Append(tool.SchemaType).Append(')');
-                if (tool.Descriptor.Args.Count == 0)
-                {
-                    builder.AppendLine(": no arguments");
-                    continue;
-                }
-
-                builder.Append(": ");
-                builder.AppendLine(string.Join(", ", tool.Descriptor.Args.Select(arg
-                    => $"{arg.Name}:{arg.Type}{(arg.Require ? " (required)" : " (optional)")}")));
-            }
-        }
-
-        builder.AppendLine();
-        builder.AppendLine($"Limits: at most {Math.Max(1, options.MaxIterationsPerRequest)} tool rounds; "
-            + "do not invent tools, types or workflow names; do not claim actions you did not execute.");
-        if (request.JsonOutput)
-            builder.AppendLine("Return exactly one JSON value matching the requested type, without prose or code fences.");
-
-        return builder.ToString().Trim();
+        return prompt?.Trim() ?? string.Empty;
     }
 
     /// <summary>
@@ -185,5 +73,19 @@ internal static class AIPromptBuilder
         }
 
         return new ChatMessage(ChatRole.User, text);
+    }
+
+    /// <summary>
+    /// Normalizes a context locale ("zh-CN", "zh_CN", "zh" → "zhCN"; "en-US", "en" → "enUS")
+    /// to the locale codes used by the locale JSON files.
+    /// </summary>
+    private static string NormalizeLocale(string? locale)
+    {
+        if (string.IsNullOrWhiteSpace(locale)) return DefaultLocale;
+
+        string compact = locale.Replace("-", string.Empty).Replace("_", string.Empty).Trim();
+        if (compact.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "zhCN";
+        if (compact.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return DefaultLocale;
+        return compact;
     }
 }

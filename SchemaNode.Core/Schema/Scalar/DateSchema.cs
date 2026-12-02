@@ -1,14 +1,17 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Function;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Date;
+using SchemaNode.Property.Property;
 using SchemaNode.Property.Record;
 using SchemaNode.Property.Struct;
-using SchemaNode.Property.Property;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using NodeType = SchemaNode.Property.Core.NodeType;
 using NodeValueKind = SchemaNode.Property.Record.NodeValueKind;
@@ -77,6 +80,12 @@ public sealed class DateProperty : Property<DateSchema>
         selfSchema.CombineProperties(otherSchema, runtime, SCHEMA_KIND_NODE_DATE);
         SetValue(selfSchema);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        return Value?.ToIntrospection(context, SCHEMA_KIND_NODE_DATE)?.ToJsonNode();
     }
 }
 

@@ -17,7 +17,7 @@ public static class SchemaNodeAIWorkflowInjection
 {
     /// <summary>
     /// Registers the AI workflow node assembly (so the workflow engine discovers
-    /// <c>system.workflow.aigenerate</c>) and the shared chat client. <see cref="SchemaNodeChatInjection.AddSchemaChat"/>
+    /// <c>system.workflow.ai.node</c>) and the shared chat client. <see cref="SchemaNodeChatInjection.AddSchemaChat"/>
     /// calls this automatically; a host that only runs workflows can call it directly.
     /// </summary>
     public static IServiceCollection AddSchemaAiWorkflow(

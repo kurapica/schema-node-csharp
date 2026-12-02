@@ -47,7 +47,12 @@ public class NodeType: INodeReferences, IDisposable, IErrorProvider, IPropertyPr
     /// The node schema
     /// </summary>
     protected NodeSchema? Schema { get; private set; }
-    
+
+    /// <summary>
+    /// For quick use
+    /// </summary>
+    internal NodeSchema? SchemaRef => Schema;
+
     /// <summary>
     /// The namespace
     /// </summary>

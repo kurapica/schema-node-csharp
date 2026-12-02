@@ -67,7 +67,7 @@ public static class SchemaNodeChatInjection
         services.TryAddSingleton<ISchemaFeatures, SchemaFeatures>();
 
         // The AI workflow node shares the same options and chat client; register its assembly so
-        // the workflow engine discovers system.workflow.aigenerate in every host.
+        // the workflow engine discovers system.workflow.ai.node in every host.
         return services.AddSchemaAiWorkflow();
     }
 

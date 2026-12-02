@@ -6,11 +6,15 @@ using SchemaNode.Utility;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using SchemaNode.Property.Struct;
+using SchemaNode.Context;
+using System.Security.Cryptography.X509Certificates;
+using System.Data.Common;
+using System.Runtime.CompilerServices;
 
 namespace SchemaNode.Property;
 
 /// <summary>
-/// The base class for all property owners, which can hold properties and extensions. It provides methods to get and set properties, as well as to combine extensions from other property owners.
+/// The base class for all property owners, which can hold properties and extensions. It provides methods to get and set properties, as well as to combine extensions from source property owners.
 /// </summary>
 public abstract class PropertyOwner
 {
@@ -162,7 +166,7 @@ public abstract class PropertyOwner
     }
 
     /// <summary>
-    /// CombineProperties other extensible properties into this instance. If there are duplicate keys, the values from the other instance will overwrite the existing values.
+    /// CombineProperties source extensible properties into this instance. If there are duplicate keys, the values from the source instance will overwrite the existing values.
     /// </summary>
     public PropertyOwner CombineProperties(PropertyOwner? other, ISchemaRuntime? runtime = null, string? kind = null)
     {
@@ -218,7 +222,7 @@ public abstract class PropertyOwner
                 }
             }
             
-            // for other un-supported properties
+            // for source un-supported properties
             foreach (KeyValuePair<string, JsonNode?> pair in other.Extensions)
             {
                 if (!handled.Add(pair.Key) || Extensions.ContainsKey(pair.Key) || pair.Value is null || pair.Value.IsEmpty()) continue;
@@ -259,6 +263,37 @@ public abstract class PropertyOwner
             }
             return toObject;
         }
+    }
+
+    /// <summary>
+    /// Convert to Introspection
+    /// </summary>
+    internal PropertyOwner? ToIntrospection(ISchemaContext context, string? kind = null)
+    {
+        PropertyOwner? introspection = this.ToJsonNode().FromJson(this.GetType()) as PropertyOwner;
+        if (introspection is null) return null;
+        if (introspection.Extensions is not { Count: > 0 }) return introspection;
+        kind ??= AttachKind;
+        if (kind is null) return this;
+        introspection.Extensions = [];
+
+        foreach(Type propType in context.Runtime.GetSchemaKindPropertyTypes(kind))
+        {
+            IProperty[] props = GetProperties(propType).ToArray();
+            if (props.Length == 1)
+            {
+                var intro = props.First().ToIntrospection(context);
+                if (intro != null)
+                    introspection.Extensions[propType.GetPropertyName()] = intro;
+            }
+            else if(props.Length > 1)
+            {
+                var intros = props.Select(p => p.ToIntrospection(context)).Where(i => i != null).ToArray();
+                if (intros.Length > 0)
+                    introspection.Extensions[propType.GetPropertyName()] = new JsonArray(intros);
+            }
+        }
+        return introspection;
     }
 
     #endregion

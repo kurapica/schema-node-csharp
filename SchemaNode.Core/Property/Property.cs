@@ -1,5 +1,7 @@
 ﻿using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Function;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
@@ -98,6 +100,11 @@ public interface IProperty
     /// Whether to apply the relation to the property immediately.
     /// </summary>
     bool InitWithRelation(IRelation relation, IValueAccess owner, IValueAccess target);
+
+    /// <summary>
+    /// Convert the property value to introspection info
+    /// </summary>
+    JsonNode? ToIntrospection(ISchemaContext context);
 }
 
 /// <summary>
@@ -150,6 +157,13 @@ public abstract class Property<T> : IProperty
     /// <inheritdoc/>
     public virtual void Clear(IValueAccess target)
     {
+    }
+
+    /// <inheritdoc/>
+    public virtual JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        return Value.ToJsonNode();
     }
 
     /// <inheritdoc/>

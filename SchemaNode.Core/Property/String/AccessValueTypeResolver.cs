@@ -6,6 +6,7 @@ using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Property.String;
@@ -84,4 +85,7 @@ public sealed class AccessValueTypeResolver : Property<string>
 
     /// <inheritdoc/>
     public override void Clear(IValueAccess target) => target.ClearSubscription(this);
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
 }

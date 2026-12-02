@@ -81,7 +81,7 @@ builder.Services
     // AI chat: registers the services and adds the AI assembly to API discovery.
     // The provider is configured in appsettings.json under "SchemaChat". `UseSchemaApis` publishes
     // /schema/chat-schema-stream through the unified streaming pipeline.
-    //.AddSchemaChat(opts => builder.Configuration.GetSection(SchemaChatOptions.SectionName).Bind(opts))
+    .AddSchemaChat(opts => builder.Configuration.GetSection(SchemaChatOptions.SectionName).Bind(opts))
 
     .AddAppSchemaAssembly<Program>()
     .PrepareSchemaRuntime();

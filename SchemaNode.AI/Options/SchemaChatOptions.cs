@@ -94,9 +94,10 @@ public class SchemaChatOptions
 
     /// <summary>
     /// Public workflow type names exposed to every conversation as tools. A chat request can add
-    /// more workflows; the two lists are merged and deduplicated. Every tool runs its workflow
-    /// through <c>WorkflowType.ProcessWorkflowAsync</c>; a plain function is wrapped by a workflow
-    /// that contains a single call node. The list is empty by default.
+    /// more workflows; the lists are merged and deduplicated. The built-in introspection tools
+    /// (<c>system.schema.introspection.*</c>) are always exposed as well. Every tool runs its
+    /// workflow through <c>WorkflowType.ProcessWorkflowAsync</c>; a plain function is wrapped by a
+    /// workflow that contains a single call node. The list is empty by default.
     /// </summary>
     public string[] ToolWorkflows { get; set; } = [];
 }

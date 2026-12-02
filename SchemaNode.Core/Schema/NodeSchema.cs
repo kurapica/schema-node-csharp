@@ -134,7 +134,7 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
             nodeSchema.Schemas = Schemas.Select(x => x.Clone(runtime)).ToArray();
         return nodeSchema;
     }
-    
+        
     // Create Node Schema with full name
     internal static NodeSchema Create(ISchemaRuntime runtime, string kind, string name, Type? type = null, string? display = null)
     {

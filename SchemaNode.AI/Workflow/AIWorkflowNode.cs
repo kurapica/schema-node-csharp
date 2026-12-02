@@ -1,6 +1,6 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using SchemaNode.AI.Options;
 using SchemaNode.AI.Runtime;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
@@ -10,14 +10,14 @@ using SchemaNode.Schema;
 using SchemaNode.Workflow;
 using static SchemaNode.Utility.WorkflowConstant;
 using static SchemaNode.AI.Utility.Constant;
-using ValueType = SchemaNode.Runtime.ValueType;
 
 namespace SchemaNode.AI.Workflow;
 
 /// <summary>
-/// A small schema generation agent: it takes configuration, prompts and upstream workflow data,
-/// and produces one validated payload of the declared target schema type. The model call is owned
-/// by the unified <see cref="AIChatRuntime"/>.
+/// A generic AI agent node: it takes configuration, prompts and upstream workflow data, calls the
+/// unified <see cref="AIChatRuntime"/> once, and stores the model output as its payload. The payload
+/// type comes from the workflow node configuration, which always selects a concrete type; the
+/// content itself is decided by the model and no target schema is generated or validated here.
 /// </summary>
 [Meta<Property.Workflow.WorkflowKind>(WORKFLOW_KIND_AI)]
 [Meta<SchemaType>(NS_SYSTEM_WORKFLOW_AI_NODE)]
@@ -27,7 +27,6 @@ public sealed class AIWorkflowNode<T>
 {
     private static readonly JsonSerializerOptions SettingsJson = new(JsonSerializerDefaults.Web);
     private string? _settingsError;
-    private string? _target;
 
     /// <inheritdoc />
     public AIWorkflowSettings? Settings { get; set; }
@@ -35,8 +34,6 @@ public sealed class AIWorkflowNode<T>
     /// <inheritdoc />
     public override Task LoadAsync(SchemaContext context, WorkflowStepSchema schema, CancellationToken token = default)
     {
-        _target = schema.GetProperty<AITargetProperty>()?.Value?.Trim();
-
         if (schema.State is { } state)
         {
             try
@@ -55,7 +52,7 @@ public sealed class AIWorkflowNode<T>
     }
 
     /// <summary>
-    /// Generates and validates the value.
+    /// Calls the model and stores its answer as the node payload.
     /// </summary>
     /// <param name="context">The workflow context.</param>
     /// <param name="session">The node session, or null on the first call.</param>
@@ -76,55 +73,34 @@ public sealed class AIWorkflowNode<T>
 
         if (_settingsError is not null)
         {
+            session.LastError = _settingsError;
             context.Error(this, $"The AI workflow settings are invalid: {_settingsError}");
-            return session;
-        }
-
-        string? targetName = _target;
-        if (string.IsNullOrWhiteSpace(targetName))
-        {
-            context.Error(this, "AI workflow requires the AI target property, for example 'test.minmax'.");
-            return session;
-        }
-
-        ValueType? targetType = await context.GetNodeTypeAsync<ValueType>(targetName).ConfigureAwait(false);
-        if (targetType is null)
-        {
-            context.Error(this, $"The AI workflow target schema type '{targetName}' could not be resolved.");
             return session;
         }
 
         AIChatRuntime? runtime = context.GetService<AIChatRuntime>();
         if (runtime is null)
         {
-            context.Error(
-                this,
-                "AI workflow requires a registered AIChatRuntime. " +
-                "Call AddSchemaChat or AddSchemaAiWorkflow on the host.");
+            const string message = "AI workflow requires a registered AIChatRuntime. "
+                + "Call AddSchemaChat or AddSchemaAiWorkflow on the host.";
+            session.LastError = message;
+            context.Error(this, message);
             return session;
         }
 
-        SchemaChatOptions aiOptions = context.GetService<SchemaChatOptions>() ?? new SchemaChatOptions();
-        int maxRetries = Math.Clamp(settings.MaxRetries ?? 3, 0, 10);
-        int maxMetadataChars = Math.Max(0, settings.MaxMetadataChars ?? 6000);
-
         (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt, input);
-        AIWorkflowRunResult result;
+
+        AIChatRuntimeResult result;
         try
         {
-            result = await AIWorkflowRunner.RunAsync(
+            result = await runtime.CompleteAsync(
                 context,
-                runtime,
-                aiOptions,
-                new AIWorkflowRunRequest
+                new AIChatRuntimeRequest
                 {
-                    TargetType = targetType,
-                    MaxRetries = maxRetries,
-                    SystemPrompt = settings.SystemPrompt,
-                    Instruction = settings.Instruction,
-                    PromptBlocks = blocks,
+                    Instruction = BuildInstruction(blocks, settings.Instruction),
+                    SystemInstruction = settings.SystemPrompt,
                     Data = data,
-                    MaxMetadataChars = maxMetadataChars,
+                    JsonOutput = true,
                 },
                 CancellationToken.None).ConfigureAwait(false);
         }
@@ -135,21 +111,33 @@ public sealed class AIWorkflowNode<T>
             return session;
         }
 
-        session.Attempts += result.CallCount;
-        if (result.Succeeded)
+        if (!string.IsNullOrWhiteSpace(result.ErrorCode))
         {
-            session.LastError = null;
-            if (ToJsonNode(result.Value) is { } payload)
-                context.LogWorkflow(this, payload);
-            context.Done(this, result.Value);
+            session.LastError = result.ErrorMessage ?? result.ErrorCode;
+            context.Error(this, $"AI workflow failed: {session.LastError}");
             return session;
         }
 
-        session.LastError = result.Error;
-        context.Error(
-            this,
-            $"AI generation failed after {result.CallCount} attempt(s). " +
-            $"Last validation error: {result.Error}");
+        string text = result.Text.Trim();
+        if (text.Length == 0)
+        {
+            const string message = "The AI workflow returned no answer.";
+            session.LastError = message;
+            context.Error(this, message);
+            return session;
+        }
+
+        try
+        {
+            SetPayload(context, ToPayloadValue(text));
+            session.LastError = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            session.LastError = ex.GetBaseException().Message;
+            context.Error(this, $"AI workflow failed to set the payload: {session.LastError}");
+        }
+
         return session;
     }
 
@@ -219,18 +207,35 @@ public sealed class AIWorkflowNode<T>
         return (blocks, data);
     }
 
-    private static JsonNode? ToJsonNode(IValueAccess? value)
+    private static string BuildInstruction(IReadOnlyList<string> blocks, string? instruction)
     {
-        if (value is null) return null;
-        string? text = RenderPayload(value);
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        StringBuilder sb = new();
+        foreach (string block in blocks)
+        {
+            if (string.IsNullOrWhiteSpace(block)) continue;
+            sb.AppendLine(block.Trim());
+            sb.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(instruction))
+            sb.AppendLine(instruction.Trim());
+
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// Converts the model answer into a payload value. Valid JSON becomes a <see cref="JsonNode"/>,
+    /// otherwise the raw text is used so a string-typed payload still works.
+    /// </summary>
+    private static object? ToPayloadValue(string text)
+    {
         try
         {
             return JsonNode.Parse(text);
         }
         catch (JsonException)
         {
-            return JsonValue.Create(text);
+            return text;
         }
     }
 

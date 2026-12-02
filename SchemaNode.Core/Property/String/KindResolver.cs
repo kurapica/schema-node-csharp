@@ -1,8 +1,10 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
 using SchemaNode.Runtime;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Property.String;
@@ -40,4 +42,7 @@ public sealed class KindResolver : Property<bool>
             }
         });
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
 }

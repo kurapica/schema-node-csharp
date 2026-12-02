@@ -7,6 +7,7 @@ using SchemaNode.Property.String;
 using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using RelationKind = SchemaNode.Enum.RelationKind;
 using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
@@ -117,6 +118,9 @@ public class Relations : Property<RelationSchema[]>
         SetValue(combine.ToArray());
         return true;
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
 }
 
 /// <summary>

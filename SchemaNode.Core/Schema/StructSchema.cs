@@ -15,6 +15,7 @@ using RuntimeStructType = SchemaNode.Runtime.StructType;
 using SchemaNode.Relation;
 using System.Text.Json.Nodes;
 using SchemaNode.Function;
+using SchemaNode.Context;
 
 namespace SchemaNode.Schema;
 
@@ -105,6 +106,15 @@ public sealed class StructProperty : Property<StructSchema>
         
         SetValue(selfStruct);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_STRUCT) as StructSchema;
+        intro!.Fields = intro.Fields.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_STRUCT_FIELD) as StructFieldSchema ?? p).ToArray();
+        return intro.ToJsonNode();
     }
 }
 
