@@ -11,7 +11,7 @@ namespace SchemaNode.Property.Decimal;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_DECIMAL, SCHEMA_KIND_NODE_DECIMAL_DEFINE, SCHEMA_KIND_NODE_DECIMAL_USAGE)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_DECIMAL}.uplimit")]
-public class UpLimitNumber : Property<decimal>, IConstraintProperty
+public sealed class UpLimitNumber : Property<decimal>, IConstraintProperty
 {
     public bool? ValidateNumeric(SchemaContext context, DecimalNode node)
     {

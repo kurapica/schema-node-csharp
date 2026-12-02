@@ -9,4 +9,4 @@ namespace SchemaNode.Property.Common;
 /// </summary>
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Disable)}")]
-public class Disable: Property<bool>;
+public sealed class Disable : Property<bool>;

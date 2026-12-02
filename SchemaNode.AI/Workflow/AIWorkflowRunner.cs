@@ -1,8 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.AI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Options;
+using SchemaNode.AI.Runtime;
+using SchemaNode.AI.Utility;
 using SchemaNode.Context;
 using SchemaNode.Node;
 using SchemaNode.Relation;
@@ -71,6 +72,9 @@ public sealed class AIWorkflowRunRequest
     /// <summary>Prompt blocks already resolved from the configured prompt sources.</summary>
     public IReadOnlyList<string> PromptBlocks { get; init; } = [];
 
+    /// <summary>Structured data blocks supplied as native JSON.</summary>
+    public IReadOnlyList<AIChatDataBlock> Data { get; init; } = [];
+
     /// <summary>Maximum target schema description characters.</summary>
     public int MaxMetadataChars { get; init; } = 6000;
 }
@@ -82,40 +86,30 @@ public sealed class AIWorkflowRunRequest
 public static class AIWorkflowRunner
 {
     /// <summary>
-    /// Generates a value with <paramref name="chatClient"/>, validates it against
+    /// Generates a value with the unified <paramref name="runtime"/>, validates it against
     /// <see cref="AIWorkflowRunRequest.TargetType"/> and feeds the concrete validation error back
     /// to the model until it succeeds or the retry budget is exhausted. Transport failures are not
     /// retried; they escape so the workflow can report an unavailable server immediately.
     /// </summary>
     public static async Task<AIWorkflowRunResult> RunAsync(
         SchemaContext context,
-        IChatClient chatClient,
+        AIChatRuntime runtime,
         SchemaChatOptions options,
         AIWorkflowRunRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(chatClient);
+        ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(request);
 
         int maxRetries = Math.Clamp(request.MaxRetries, 0, 10);
         string metadata = await BuildMetadataAsync(context, request.TargetType, request.MaxMetadataChars, cancellationToken)
             .ConfigureAwait(false);
-        string systemPrompt = BuildSystemPrompt(request, metadata);
+        string systemPrompt = BuildSystemPrompt(request);
         string userPrompt = BuildUserPrompt(request, null, null);
 
-        ChatOptions chatOptions = new()
-        {
-            ModelId = options.ModelId,
-            Temperature = options.Temperature,
-            MaxOutputTokens = options.MaxOutputTokens,
-            ResponseFormat = ChatResponseFormat.Json,
-        };
-
-        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (options.RequestTimeoutSeconds > 0)
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(options.RequestTimeoutSeconds));
+        List<AIChatDataBlock> data = [.. request.Data, new AIChatDataBlock("targetSchema", JsonValue.Create(metadata))];
 
         List<AIWorkflowAttempt> attempts = [];
         string? lastError = null;
@@ -126,28 +120,32 @@ public static class AIWorkflowRunner
             cancellationToken.ThrowIfCancellationRequested();
 
             string prompt = index == 0 ? userPrompt : BuildUserPrompt(request, lastError, lastOutput);
-            ChatResponse response;
+            AIChatRuntimeResult response;
             try
             {
-                response = await chatClient.GetResponseAsync(
-                    [
-                        new ChatMessage(ChatRole.System, systemPrompt),
-                        new ChatMessage(ChatRole.User, prompt),
-                    ],
-                    chatOptions,
-                    timeoutCts.Token).ConfigureAwait(false);
+                response = await runtime.CompleteAsync(
+                    context,
+                    new AIChatRuntimeRequest
+                    {
+                        Instruction = prompt,
+                        SystemInstruction = systemPrompt,
+                        Data = data,
+                        JsonOutput = true,
+                    },
+                    cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
-            catch (OperationCanceledException)
-            {
+
+            if (response.ErrorCode == "timeout")
                 throw new TimeoutException(
                     $"The AI workflow request did not answer within {options.RequestTimeoutSeconds} seconds.");
-            }
+            if (!string.IsNullOrWhiteSpace(response.ErrorCode))
+                throw new InvalidOperationException(response.ErrorMessage ?? response.ErrorCode);
 
-            string raw = response.Text ?? string.Empty;
+            string raw = response.Text;
             lastOutput = raw;
 
             JsonNode? value = TryParseJson(raw, out string parseError);
@@ -207,7 +205,7 @@ public static class AIWorkflowRunner
         return new AIWorkflowRunResult { Attempts = attempts, Error = lastError };
     }
 
-    private static string BuildSystemPrompt(AIWorkflowRunRequest request, string metadata)
+    private static string BuildSystemPrompt(AIWorkflowRunRequest request)
     {
         StringBuilder sb = new();
         sb.AppendLine("You generate JSON data for a schema-driven workflow.");
@@ -220,9 +218,6 @@ public static class AIWorkflowRunner
             sb.AppendLine(request.SystemPrompt.Trim());
         }
 
-        sb.AppendLine();
-        sb.AppendLine("Target schema description:");
-        sb.AppendLine(metadata);
         return sb.ToString();
     }
 
@@ -384,9 +379,8 @@ public static class AIWorkflowRunner
     }
 
     /// <summary>
-    /// Builds the target schema description: the existing ontology projection (struct fields,
-    /// nested types and function signatures) plus a relation section describing field
-    /// dependencies and computed relations.
+    /// Builds the target schema description from the node schema JSON plus a relation section
+    /// describing field dependencies and computed relations.
     /// </summary>
     public static async Task<string> BuildMetadataAsync(
         SchemaContext context,
@@ -397,10 +391,11 @@ public static class AIWorkflowRunner
         string projection;
         try
         {
-            projection = await context.RenderSchemaOntologyAsync(
-                target.Name,
-                OntologyTextTemplates.FormatSsp,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            SchemaNode.Schema.NodeSchema? schema = await context.GetNodeSchemaAsync(target, token: cancellationToken).ConfigureAwait(false);
+            projection = schema != null
+                ? SchemaNode.Schema.SchemaNodeJsonExtension.ToSchemaJson(context, schema)?.ToJsonString(SchemaChatJson.Options)
+                    ?? $"Schema type: {target.Name}"
+                : $"Schema type: {target.Name}";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

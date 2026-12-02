@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using SchemaNode.AI.Chat;
 using SchemaNode.Schema;
 using SchemaNode.Schema.Provider;
 using SchemaNode.Schema.Validation;
@@ -358,32 +357,6 @@ public class SchemaCandidateValidatorTest : Base.AppTestBase
         var fieldTranslation = normalized["struct"]!["fields"]!.AsArray()[0]!["display"]!["trans"]!.AsArray()[0]!.AsObject();
         Assert.AreEqual("zhCN", fieldTranslation["lang"]!.GetValue<string>());
         Assert.AreEqual("最小值", fieldTranslation["tran"]!.GetValue<string>());
-    }
-
-    [TestMethod]
-    public async Task LocalizeDisplays_ProducesEnglishKeysAndZhTranslations()
-    {
-        JsonNode node = JsonNode.Parse("""
-        {
-          "namespace": "",
-          "name": "IntegerRange",
-          "kind": "struct",
-          "display": { "key": "整数范围", "trans": [] },
-          "struct": {
-            "fields": [
-              { "name": "min", "type": "system.int", "display": { "key": "最小值", "trans": [] } },
-              { "name": "max", "type": "system.int", "display": { "key": "最大值", "trans": [] } }
-            ]
-          }
-        }
-        """)!;
-
-        JsonNode localized = SchemaChatJson.LocalizeDisplays(node)!;
-        Assert.AreEqual("Integer Range", localized["display"]!["key"]!.GetValue<string>());
-        Assert.AreEqual("整数范围", localized["display"]!["trans"]!.AsArray()[0]!["tran"]!.GetValue<string>());
-
-        var result = await Context.ValidateNodeSchemaAsync(localized);
-        Assert.IsTrue(result.IsValid, string.Join("; ", result.Errors.Select(e => e.Message)));
     }
 
     [TestMethod]

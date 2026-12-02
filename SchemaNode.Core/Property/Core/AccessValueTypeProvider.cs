@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Core;
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.valuetype>")]
-public class AccessValueTypeProvider: FuncCallProperty;
+public sealed class AccessValueTypeProvider : FuncCallProperty;

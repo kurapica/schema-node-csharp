@@ -1,4 +1,4 @@
-﻿using SchemaNode.Property.App;
+﻿﻿using SchemaNode.Property.App;
 using SchemaNode.Schema;
 
 namespace SchemaNode.Avalonia.Man.ViewModels;

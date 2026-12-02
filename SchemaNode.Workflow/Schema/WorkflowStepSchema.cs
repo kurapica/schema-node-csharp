@@ -47,13 +47,13 @@ public sealed class WorkflowStepSchema: PropertyOwner, IErrorProvider
     /// </summary>
     [Meta<SchemaType>(typeof(ValueType))]
     [Meta<DisplayOnly>(true)]
-    [Relation<Default, Call>(nameof(Payload), $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getpayloadtype)}", $"@{nameof(Type)}")]
+    [Relation<Default, Call>(nameof(Payload), $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.getpayloadtype)}", $"@{nameof(Type)}")]
     public string Payload { get; set; } = string.Empty;
     
     /// <summary>
     /// The workflow arguments
     /// </summary>
-    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.hasargs)}", $"@{nameof(Type)}")]
+    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.hasargs)}", $"@{nameof(Type)}")]
     public CallArg[]? Args { get; set; }
 
     /// <summary>
@@ -66,15 +66,15 @@ public sealed class WorkflowStepSchema: PropertyOwner, IErrorProvider
     /// <summary>
     /// The workflow state data
     /// </summary>
-    [Relation<OverrideType, Call>(nameof(State), $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getstatetype)}", $"@{nameof(Type)}")]
-    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.hasstate)}", $"@{nameof(Type)}")]
+    [Relation<OverrideType, Call>(nameof(State), $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.getstatetype)}", $"@{nameof(Type)}")]
+    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.hasstate)}", $"@{nameof(Type)}")]
     public JsonNode? State { get; set; }
 
     /// <summary>
     /// The node could be triggered multiple times
     /// fork the workflow for next nodes
     /// </summary>
-    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.isforkable)}", $"@{nameof(Type)}")]
+    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.isforkable)}", $"@{nameof(Type)}")]
     public bool? Fork { get; set; }
 
     /// <summary>
@@ -82,7 +82,7 @@ public sealed class WorkflowStepSchema: PropertyOwner, IErrorProvider
     /// </summary>
     [Relation<AccessEntryConsumer, Assign>($"{nameof(ForkKey)}.{ARRAY_ELEMENT}", NS_SYSTEM_SCHEMA_REFLECT_IS_NODE_KIND, NODE_SELF, false, NODE_KIND_ENUM, NODE_KIND_STRING, NODE_KIND_INT, NODE_KIND_DECIMAL, NODE_KIND_DATE, NODE_KIND_BOOL)]
     [Relation<EntrySource, Assign>($"{nameof(ForkKey)}.{ARRAY_ELEMENT}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Function.Reflect.Type.getaccessentries)}", $"@{nameof(Payload)}", NODE_SELF)]
-    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.isforkable)}", $"@{nameof(Type)}")]
+    [Relation<Visible, Call>(NODE_SELF, $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW_NODE}.{nameof(SystemReflectWorkflowNode.isforkable)}", $"@{nameof(Type)}")]
     [Relation<InVisible, Call>(NODE_SELF, NS_SYSTEM_SCHEMA_REFLECT_IS_NODE_KIND, $"@{nameof(Payload)}", false, NODE_KIND_ARRAY)]
     public string[]? ForkKey { get; set; }
     

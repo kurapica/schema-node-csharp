@@ -229,14 +229,14 @@ public class WorkflowContext: SchemaContext
     /// <summary>
     /// Log workflow process informations
     /// </summary>
-    public void LogWorkflow(BaseWorkflow workflow, JsonNode? message = null)
-        => _stepNotify?.OnNext(new WorkflowLog(this, workflow, GetWorkflowStatus(workflow), message));
+    public void LogWorkflow(BaseWorkflow workflow, JsonNode? message = null, object? payload = null, WorkflowLog? inner = null)
+        => _stepNotify?.OnNext(new WorkflowLog(Id, workflow, inner?.Status ?? GetWorkflowStatus(workflow), message ?? inner?.Message, payload ?? inner?.Payload ?? GetWorkflowPayload(workflow), inner));
 
     /// <summary>
     /// Log workflow process informations
     /// </summary>
-    private void LogWorkflow(JsonNode? message = null)
-        => _stepNotify?.OnNext(new WorkflowLog(this, null, GetWorkflowStatus(), message));
+    private void LogWorkflow(JsonNode? message = null, object? payload = null)
+        => _stepNotify?.OnNext(new WorkflowLog(Id, null, GetWorkflowStatus(), message, payload ?? GetWorkflowPayload()));
 
     /// <summary>
     /// Gets the payload by name
@@ -267,9 +267,17 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     /// <returns></returns>
     public WorkflowStatus GetWorkflowStatus()
-        => _workflow == null
-            ? WorkflowStatus.Terminated
-            : GetNextWorkflowToProcess(_workflow)?.Item2.Status ?? WorkflowStatus.Terminated;
+    {
+        if (_workflow == null) return WorkflowStatus.Terminated;
+
+        // the next node to process decides the status while the workflow can still advance
+        if (GetNextWorkflowToProcess(_workflow) is { } next) return next.Item2.Status;
+
+        // a running node is suspended (waiting for an event, an interaction or a delay), the workflow is still alive
+        return _states.Values.Any(state => state.Status == WorkflowStatus.Running)
+            ? WorkflowStatus.Running
+            : WorkflowStatus.Terminated;
+    }
     
     /// <summary>
     /// Gets the workflow status by name
@@ -283,6 +291,31 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public WorkflowStatus GetWorkflowStatus(BaseWorkflow workflow) 
         => GetWorkflowStatus(workflow.Name);
+
+    /// <summary>
+    /// Gets the first error reported by a workflow node, or null when no node failed.
+    /// The terminal workflow log does not carry the node error, so observers call this when a
+    /// workflow ends without a payload.
+    /// </summary>
+    public string? GetWorkflowError()
+    {
+        foreach (KeyValuePair<string, WorkflowState> pair in _states)
+        {
+            if (pair.Value.Status == WorkflowStatus.Error && !string.IsNullOrWhiteSpace(pair.Value.Error))
+                return $"{pair.Key}: {pair.Value.Error}";
+        }
+
+        foreach (WorkflowState state in _states.Values)
+        {
+            if (state.ForkContexts is null) continue;
+            foreach (WorkflowContext fork in state.ForkContexts.Values)
+            {
+                if (fork.GetWorkflowError() is { } error) return error;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Gets the forked workflow context by id
@@ -354,7 +387,8 @@ public class WorkflowContext: SchemaContext
             {
                 if (workflow.ForkKey.Length == 1 && workflow.ForkKey[0].Equals(NODE_SELF))
                 {
-                    if (payload == null || payload.IsEmpty) return null;
+                    if (payload == null || payload.IsEmpty)
+                        return ForkFailed(workflow, $"The fork key '{NODE_SELF}' is required but the payload is empty");
                     forkKey = payload.ToString()!;
                 }
                 else
@@ -363,7 +397,8 @@ public class WorkflowContext: SchemaContext
                     for (int i = 0; i < workflow.ForkKey.Length; i++)
                     {
                         var forkKeyNode = (payload as StructNode)?.GetAccessValue(workflow.ForkKey[i]);
-                        if (forkKeyNode == null || forkKeyNode.IsEmpty) return null; // skip fork if any fork key not provided
+                        if (forkKeyNode == null || forkKeyNode.IsEmpty)
+                            return ForkFailed(workflow, $"The fork key '{workflow.ForkKey[i]}' is missing in the payload");
                         keys[i] = forkKeyNode.ToString()!;
                     }
                     forkKey = string.Join('/', keys);
@@ -404,8 +439,7 @@ public class WorkflowContext: SchemaContext
                     }
                     else
                     {
-                        LogDebug("[WorkflowContext]{Guid} Fork skipped for existing fork key [BaseWorkflow] {Name} [ForkKey] {Key}",
-                            Id, name, forkKey);
+                        LogDebug("[WorkflowContext]{Guid} Fork skipped for existing fork key [BaseWorkflow] {Name} [ForkKey] {Key}", Id, name, forkKey);
                         return null; // skip fork
                     }
                 }
@@ -413,7 +447,7 @@ public class WorkflowContext: SchemaContext
             
             // Fork a new workflow context for next nodes
             WorkflowContext context = new (_scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(), _scheduler, Runtime);
-            context.Initialize(WorkflowType!, workflow, this);
+            context.Initialize(WorkflowType!, workflow, this, logObserver: Observer.Create<WorkflowLog>(log => LogWorkflow(workflow, inner: log))); // forward the forked logs to the current subscribers
             context.Done(workflow.Name, payload, true, callBack);
 
             state.ForkContexts ??= new  ConcurrentDictionary<Guid, WorkflowContext>();
@@ -429,6 +463,9 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
+
         // schedule the workflow context for next processing
         if (!init) _scheduler.Schedule(this); 
         
@@ -443,12 +480,27 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public void Done(BaseWorkflow workflow, IValueAccess? payload = null, Action<ISchemaContext>? callBack = null) 
         => Done(workflow.Name, payload, false, callBack);
+
+    /// <summary>
+    /// The fork can't be created, fail the node explicitly instead of leaving it running forever
+    /// </summary>
+    WorkflowContext? ForkFailed(BaseWorkflow workflow, string message)
+    {
+        Error(workflow.Name, message);
+
+        // schedule the workflow context for processing, so the failed branch is terminated
+        _scheduler.Schedule(this);
+        return null;
+    }
     
     /// <summary>
     /// The workflow node has error
     /// </summary>
     public void Error(string name, string exception, Action<ISchemaContext>? callBack = null)
     {
+        BaseWorkflow workflow = _workflow?.FindByName(name)
+            ?? throw new InvalidOperationException($"Workflow node {name} not found in the context");
+
         WorkflowState state = GetOrCreateWorkflowState(name);
         state.Status = WorkflowStatus.Error;
         state.Error = exception;
@@ -456,6 +508,8 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
         LogError($"[WorkflowContext]{Id} Error [BaseWorkflow] {name} [Exception] {exception}");
         
         // save
@@ -482,7 +536,7 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public void Goto(string name, string? newName = null, Action<ISchemaContext>? callBack = null)
     {
-        BaseWorkflow _ = _workflow?.FindByName(name) ?? throw new InvalidOperationException($"BaseWorkflow node {name} not found in the context");
+        BaseWorkflow oldWorkflow = _workflow?.FindByName(name) ?? throw new InvalidOperationException($"BaseWorkflow node {name} not found in the context");
         BaseWorkflow? newWorkflow = newName != null 
             ? _workflow?.FindByName(newName) 
                 ?? throw new InvalidOperationException($"BaseWorkflow node {newName} not found in the context")
@@ -513,6 +567,9 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(oldWorkflow);
+
         // schedule the workflow context for processing
         _scheduler.Schedule(this);
         
@@ -538,7 +595,14 @@ public class WorkflowContext: SchemaContext
                                 ?? throw new InvalidOperationException($"BaseWorkflow node {name} not found in the context");
         var state = GetOrCreateWorkflowState(name);
         state.Status = WorkflowStatus.Terminated;
-        
+
+        // terminate the forked branches started by this node, they run in their own contexts
+        if (state.ForkContexts is { Count: > 0 })
+        {
+            foreach ((_, WorkflowContext forkContext) in state.ForkContexts)
+                forkContext.TerminateBackground();
+        }
+
         if (workflow.Next != null)
         {
             foreach (var next in workflow.Next)
@@ -553,6 +617,8 @@ public class WorkflowContext: SchemaContext
         // call back
         Callback(name, callBack);
 
+        // Log
+        LogWorkflow(workflow);
         LogDebug("[WorkflowContext]{Guid} Terminate Branch [BaseWorkflow] {Name}", Id, name);
 
         // schedule the workflow context for processing
@@ -625,8 +691,11 @@ public class WorkflowContext: SchemaContext
             {
                 LogInformation($"[WorkflowContext]{Id} Processing [BaseWorkflow] {workflow.Name}");
 
-                // Process the workflow
+                // Change status
                 state.Status = WorkflowStatus.Running;
+                LogWorkflow(workflow);
+
+                // Process the workflow
                 await state.ProcessAsync(this, workflow).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -634,6 +703,7 @@ public class WorkflowContext: SchemaContext
                 // Mark error
                 state.Status = WorkflowStatus.Error;
                 state.Error = ex.GetInnermostException().Message;
+                LogWorkflow(workflow, state.Error);
             }
         }
         finally
@@ -647,13 +717,37 @@ public class WorkflowContext: SchemaContext
     void TryCancel()
     {
         if (!IsUnCancellable())
+            TerminateBackground();
+    }
+
+    /// <summary>
+    /// Terminate the workflow context in background, the process lock guarantees the current process is not disposed halfway
+    /// </summary>
+    void TerminateBackground()
+    {
+        Task.Run(async () =>
         {
-            Task.Run(async () =>
+            try
             {
-                await Task.Yield();
-                await TerminateAsync().ConfigureAwait(false);
-            });
-        }
+                await _processLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await TerminateAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    _processLock.Release();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // the context is already released
+            }
+            catch (Exception ex)
+            {
+                LogError($"[WorkflowContext]{Id} Error [Terminate] {ex.GetInnermostException().Message}");
+            }
+        });
     }
 
     /// <summary>
@@ -678,7 +772,8 @@ public class WorkflowContext: SchemaContext
         
         await PersistenceAsync().ConfigureAwait(false);
 
-        LogWorkflow();
+        // the terminal log carries the node error so observers can report it, the payload may legitimately be empty
+        LogWorkflow(GetWorkflowError() is { } error ? JsonValue.Create(error) : null);
         Dispose();
     }
         
@@ -735,21 +830,28 @@ public class WorkflowContext: SchemaContext
 
     #region IDisposable
 
-    public new void Dispose()
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
     {
-        base.Dispose();
+        if (!disposing || Interlocked.Exchange(ref _disposed, 1) == 1) return;
+
+        base.Dispose(disposing);
 
         // remove from root fork contexts
-        if (_root != null && _root._states.TryGetValue(_workflow!.Name, out WorkflowState? state) 
+        if (_root != null && _workflow is { } workflow 
+                          && _root._states.TryGetValue(workflow.Name, out WorkflowState? state) 
                           && state.ForkContexts != null)
         {
             state.ForkContexts.TryRemove(Id, out _);
         }
 
         _stepNotify?.Dispose();
+        _stepNotify = null;
         _workflow = null;
         _scope.Dispose();
     }
+
+    private int _disposed;
 
     #endregion
 

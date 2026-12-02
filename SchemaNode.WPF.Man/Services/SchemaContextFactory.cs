@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Contract;
 using SchemaNode.Api.Client;
 using SchemaNode.Context;
 using SchemaNode.Http;

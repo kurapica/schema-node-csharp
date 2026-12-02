@@ -46,6 +46,7 @@ public static class Service
 
         ISchemaApiProtocol apiProtocol = app.Services.GetRequiredService<ISchemaApiProtocol>();
 
+        // scan apis
         foreach ((SchemaApiType apiType, string url) in GetSchemaApis())
         {
             if (apiType.Api.Assembly == schemaAssembly)
@@ -61,17 +62,32 @@ public static class Service
                 }
             }
 
-            MethodInfo task = apiType.UseDefaultProtocol
-                ? typeof(Service).GetMethod(nameof(ProcessDefaultSchemaApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response)
-                : typeof(Service).GetMethod(nameof(ProcessSchemaApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response);
-            app.MapPost(url, async (HttpContext ctx) =>
+            if (apiType.stream)
             {
-                Task<IResult> res = (Task<IResult>)task.Invoke(null, [ctx])!;
-                return await res.ConfigureAwait(false);
-            });
+                MethodInfo task = apiType.UseDefaultProtocol
+                    ? typeof(Service).GetMethod(nameof(ProcessDefaultSchemaStreamApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response)
+                    : typeof(Service).GetMethod(nameof(ProcessSchemaStreamApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response);
+                app.MapPost(url, async (HttpContext ctx) =>
+                {
+                    Task res = (Task)task.Invoke(null, [ctx])!;
+                    await res.ConfigureAwait(false);
+                });
+            }
+            else
+            {
+                MethodInfo task = apiType.UseDefaultProtocol
+                    ? typeof(Service).GetMethod(nameof(ProcessDefaultSchemaApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response)
+                    : typeof(Service).GetMethod(nameof(ProcessSchemaApiAsync), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(apiType.Api, apiType.Request, apiType.Response);
+                app.MapPost(url, async (HttpContext ctx) =>
+                {
+                    Task<IResult> res = (Task<IResult>)task.Invoke(null, [ctx])!;
+                    return await res.ConfigureAwait(false);
+                });
+            }
             Console.WriteLine($"<{apiType.Api.Name}> is now listening.");
         }
 
+        // schema-node-man
         if (enableSchemaManage)
         {
             try
@@ -147,6 +163,24 @@ public static class Service
         return await protocol.ProcessAsync<TApi, TRequest, TResponse>(ctx).ConfigureAwait(false);
     }
 
+    static async Task ProcessSchemaStreamApiAsync<TApi, TRequest, TResponse>(HttpContext ctx)
+        where TApi : SchemaApi<TRequest, TResponse>
+        where TRequest : SchemaApiRequest
+        where TResponse : SchemaApiResponse
+    {
+        var protocol = ctx.RequestServices.GetRequiredService<ISchemaApiProtocol>();
+        await protocol.ProcessStreamAsync<TApi, TRequest, TResponse>(ctx).ConfigureAwait(false);
+    }
+
+    static async Task ProcessDefaultSchemaStreamApiAsync<TApi, TRequest, TResponse>(HttpContext ctx)
+        where TApi : SchemaApi<TRequest, TResponse>
+        where TRequest : SchemaApiRequest
+        where TResponse : SchemaApiResponse
+    {
+        ISchemaApiProtocol protocol = new DefaultSchemaApiProtocol();
+        await protocol.ProcessStreamAsync<TApi, TRequest, TResponse>(ctx).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Gets all apis
     /// </summary>
@@ -213,7 +247,8 @@ public static class Service
         Type responseType = apiBaseType.GetGenericArguments()[1];
 
         ApiTypes.Add(new SchemaApiType(type, requestType, responseType,
-            type.GetCustomAttribute<NoProtocolAttribute>() != null));
+            type.GetCustomAttribute<NoProtocolAttribute>() != null,
+            type.GetCustomAttribute<StreamAttribute>() != null));
 
         if (apiBaseType.GetCustomAttribute<FeatureAttribute>() is { } feature && !string.IsNullOrWhiteSpace(feature.Feature))
             EnableFeatures.Add(feature.Feature.ToLowerInvariant());
@@ -221,5 +256,5 @@ public static class Service
 
     static readonly List<SchemaApiType> ApiTypes = new();
     static readonly List<string> EnableFeatures = new();
-    internal record SchemaApiType(Type Api, Type Request, Type Response, bool UseDefaultProtocol);
+    internal record SchemaApiType(Type Api, Type Request, Type Response, bool UseDefaultProtocol, bool stream);
 }

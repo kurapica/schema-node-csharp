@@ -12,7 +12,7 @@ namespace SchemaNode.Property.String;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_STRING, SCHEMA_KIND_NODE_STRING_DEFINE, SCHEMA_KIND_NODE_STRING_USAGE)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRING}.{nameof(CsRegex)}")]
-public class CsRegex: Property<string>, IConstraintProperty
+public sealed class CsRegex : Property<string>, IConstraintProperty
 {
     public bool? ValidateString(SchemaContext context, StringNode node)
     {

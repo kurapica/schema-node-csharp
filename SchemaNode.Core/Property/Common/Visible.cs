@@ -9,4 +9,4 @@ namespace SchemaNode.Property.Common;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Visible)}")]
 [Meta<InVisible>(true)]
-public class Visible: Property<bool>;
+public sealed class Visible: Property<bool>;

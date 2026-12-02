@@ -3,4 +3,4 @@
 /// <summary>
 /// Whether disable constraint now
 /// </summary>
-public class DisableConstraint : Property<bool>;
+public sealed class DisableConstraint : Property<bool>;

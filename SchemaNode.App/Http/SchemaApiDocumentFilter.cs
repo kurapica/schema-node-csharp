@@ -13,7 +13,7 @@ public class SchemaApiDocumentFilter(IServiceProvider services) : IDocumentFilte
     {
         ISchemaApiProtocol? protocol = services.GetService<ISchemaApiProtocol>();
 
-        foreach (var ((type, request, response, useDefaultProtocol), url) in Http.Service.GetSchemaApis())
+        foreach (var ((type, request, response, useDefaultProtocol, _), url) in Http.Service.GetSchemaApis())
         {
             var reqSchema = context.SchemaGenerator.GenerateSchema(request, context.SchemaRepository);
             var resSchema = context.SchemaGenerator.GenerateSchema(response, context.SchemaRepository);
@@ -33,14 +33,14 @@ public class SchemaApiDocumentFilter(IServiceProvider services) : IDocumentFilte
                         Summary = $"Schema API ({type.Name})",
                         RequestBody = new OpenApiRequestBody
                         {
-                            Content = new Dictionary<string, OpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedReq } }
+                            Content = new Dictionary<string, IOpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedReq } }
                         },
                         Responses = new OpenApiResponses
                         {
                             ["200"] = new OpenApiResponse
                             {
                                 Description = "Success",
-                                Content = new Dictionary<string, OpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedRes } }
+                                Content = new Dictionary<string, IOpenApiMediaType> { ["application/json"] = new OpenApiMediaType { Schema = wrappedRes } }
                             }
                         }
                     }

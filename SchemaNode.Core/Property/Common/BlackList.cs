@@ -11,7 +11,7 @@ namespace SchemaNode.Property.Common;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(BlackList)}")]
 [Relation<OverrideType, Call>(nameof(BlackList), $"{NS_SYSTEM_SCHEMA_REFLECT_ARRAY}.{nameof(SchemaNode.Function.Reflect.Array.getarraytype)}", TYPE_PROVIDER)]
-public class BlackList : Property<object[]>, IConstraintProperty
+public sealed class BlackList : Property<object[]>, IConstraintProperty
 {
     /// <inheritdoc/>
     public async Task<bool?> ValidateEnumAsync(SchemaContext context, EnumNode node, CancellationToken token = default)

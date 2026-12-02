@@ -134,7 +134,7 @@ public class EntrySourceFuncType : FuncType;
 /// The function argument kind
 /// </summary>
 [Meta<SchemaKind>(SCHEMA_KIND_NODE_FUNC_ARG, SCHEMA_KIND_ORDER_FUNC_ARG)]
-[Meta<Append>(typeof(Display), typeof(Require))]
+[Meta<Append>(typeof(Display), typeof(Description), typeof(Require))]
 public sealed class FuncArgKind;
 
 /// <summary>

@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using SchemaNode.AI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Options;
+using SchemaNode.AI.Runtime;
 using SchemaNode.AI.Workflow;
 using SchemaNode.Attribute;
 using SchemaNode.Property.Core;
 using SchemaNode.Service;
 using SchemaNode.UnitTest.Base;
-using static SchemaNode.Utility.AppConstant;
 using ValueType = SchemaNode.Runtime.ValueType;
 
 namespace SchemaNode.UnitTest.AI;
@@ -37,15 +38,15 @@ public class AIWorkflowNodeTest : CoreTestBase
     protected override void ConfigureServices(IServiceCollection services)
     {
         // Make the workflow node and its settings/session schemas discoverable by the engine.
-        services.AddAppSchemaAssemblies(typeof(AIWorkflowNode).Assembly);
+        services.AddAppSchemaAssemblies(typeof(AIWorkflowNode<>).Assembly);
     }
 
     [TestMethod]
     public async Task WorkflowNode_IsDiscoveredAsWorkflowKind()
     {
-        var nodeType = await Context.GetNodeTypeAsync("system.workflow.ai.generate");
+        var nodeType = await Context.GetNodeTypeAsync("system.workflow.aigenerate");
         Assert.IsNotNull(nodeType);
-        Assert.AreEqual(NODE_KIND_WORKFLOW, nodeType.Kind);
+        Assert.AreEqual(SchemaNode.Utility.WorkflowConstant.NODE_KIND_WORKFLOW_NODE, nodeType.Kind);
         Assert.IsNotNull(await Context.GetNodeTypeAsync("system.schema.prop.workflow.ai.target"));
         Assert.IsNotNull(await Context.GetNodeTypeAsync("system.workflow.ai.settings"));
     }
@@ -58,7 +59,7 @@ public class AIWorkflowNodeTest : CoreTestBase
 
         AIWorkflowRunResult result = await AIWorkflowRunner.RunAsync(
             Context,
-            client,
+            CreateRuntime(new SchemaChatOptions { RequestTimeoutSeconds = 30 }, client),
             new SchemaChatOptions { RequestTimeoutSeconds = 30 },
             new AIWorkflowRunRequest
             {
@@ -85,7 +86,7 @@ public class AIWorkflowNodeTest : CoreTestBase
 
         AIWorkflowRunResult result = await AIWorkflowRunner.RunAsync(
             Context,
-            client,
+            CreateRuntime(new SchemaChatOptions { RequestTimeoutSeconds = 30 }, client),
             new SchemaChatOptions { RequestTimeoutSeconds = 30 },
             new AIWorkflowRunRequest
             {
@@ -148,7 +149,7 @@ public class AIWorkflowNodeTest : CoreTestBase
 
         AIWorkflowRunResult result = await AIWorkflowRunner.RunAsync(
             Context,
-            client,
+            CreateRuntime(options, client),
             options,
             new AIWorkflowRunRequest
             {
@@ -172,6 +173,9 @@ public class AIWorkflowNodeTest : CoreTestBase
 
     /// <inheritdoc />
     public TestContext TestContext { get; set; } = null!;
+
+    private static AIChatRuntime CreateRuntime(SchemaChatOptions options, IChatClient client)
+        => new(options, client, NullLoggerFactory.Instance, NullLogger<AIChatRuntime>.Instance);
 
     /// <summary>
     /// Returns the scripted responses in order and records each request for assertions. The last

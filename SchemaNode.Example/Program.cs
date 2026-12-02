@@ -1,7 +1,7 @@
 using Microsoft.OpenApi;
 using MySqlConnector;
 using SchemaNode.AI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Options;
 using SchemaNode.Data;
 using SchemaNode.Example.Components;
 using SchemaNode.Http;
@@ -37,12 +37,6 @@ builder.Services
             Version = "v1"
         });
     })
-
-    // Ontology — registers ontology format providers (turtle / markdown / jsonld / ssp) for LoadAppSchema API
-    //.AddSchemaOntology()
-    // Vector — registers embedding + vector store APIs; provider is selected via appsettings.json "SchemaOntology:Provider".
-    // Still working on, not production-ready
-    //.AddSchemaVector(opts => builder.Configuration.GetSection(OntologyVectorOptions.SectionName).Bind(opts))
 
     // schema context items for test
     .AddScoped<UserInfo>()
@@ -84,8 +78,9 @@ builder.Services
     // Mcp
     //.AddSchemaMcp()
 
-    // AI schema assistant (chat endpoint + streaming endpoint)
-    // The provider is configured in appsettings.json under "SchemaChat".
+    // AI chat: registers the services and adds the AI assembly to API discovery.
+    // The provider is configured in appsettings.json under "SchemaChat". `UseSchemaApis` publishes
+    // /schema/chat-schema-stream through the unified streaming pipeline.
     //.AddSchemaChat(opts => builder.Configuration.GetSection(SchemaChatOptions.SectionName).Bind(opts))
 
     .AddAppSchemaAssembly<Program>()
@@ -98,9 +93,6 @@ app.UseMiddleware<UserInfoMiddleware>();
 
 app
     .UseSchemaApis(enableAppDataApi: true, enableSchemaManage: true);
-
-// AI schema assistant streaming endpoint: POST /schema/chat-schema-stream
-// app.MapSchemaChat();
 
 // Swagger
 if (app.Environment.IsDevelopment())

@@ -82,10 +82,16 @@ public class EventGenerator: INodeSchemaGenerator
                               a.AttributeType.FullName == "System.Runtime.CompilerServices.NullableAttribute") != null ||
                           defaultProp != null))
                         arg.SetProperty<Require, bool>(true);
-                    
+
                     // Display
-                    arg.SetProperty<Display, LocaleString>(ctor.GetSummaryFromXmlDoc(p) ??  arg.Name);
-                    
+                    string key = ($"{schema.FullName}.{arg.Name}").ToLowerInvariant();
+                    arg.SetProperty<Display, LocaleString>(ctor.GetSummaryFromXmlDoc(p) ?? (Locale.Exist(key) ? key : arg.Name));
+
+                    // Description from Locale File
+                    key = ($"{schema.FullName}.{arg.Name}.{nameof(Description).ToLowerInvariant()}").ToLowerInvariant();
+                    if (Locale.Exist(key))
+                        arg.SetProperty<Description, LocaleString>(key);
+
                     // Default
                     if (defaultProp?.Value != null)
                         arg.SetProperty<Default, object>(defaultProp.Value);

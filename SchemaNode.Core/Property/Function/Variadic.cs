@@ -14,4 +14,4 @@ namespace SchemaNode.Property.Function;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_FUNC_ARG)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_FUNC}.{nameof(Variadic)}")]
-public class Variadic : Property<bool>;
+public sealed class Variadic : Property<bool>;

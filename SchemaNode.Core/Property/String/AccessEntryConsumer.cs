@@ -21,7 +21,7 @@ namespace SchemaNode.Property.String;
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.valid>")]
-public class AccessEntryConsumer: FuncCallProperty, IConstraintProperty
+public sealed class AccessEntryConsumer : FuncCallProperty, IConstraintProperty
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)
@@ -43,7 +43,7 @@ public class AccessEntryConsumer: FuncCallProperty, IConstraintProperty
     public override void Clear(IValueAccess target) => target.ClearSubscription(this);
 
     /// <inheritdoc/>
-    public virtual async Task<bool?> ValidateAsync(SchemaContext context, IValueAccess node, CancellationToken token = default)
+    public async Task<bool?> ValidateAsync(SchemaContext context, IValueAccess node, CancellationToken token = default)
     {
         if (node.IsEmpty || string.IsNullOrWhiteSpace(Value?.Func)) return null;
 

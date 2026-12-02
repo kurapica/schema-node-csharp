@@ -12,7 +12,7 @@ namespace SchemaNode.Property.Core;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_CORE}.entrysource")]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.entrysource>")]
-public class EntrySource : FuncCallProperty;
+public sealed class EntrySource : FuncCallProperty;
 
 /// <summary>
 /// The entry root argument
@@ -23,9 +23,9 @@ public class EntrySource : FuncCallProperty;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public class EntryRoot: Property<bool>;
+public sealed class EntryRoot : Property<bool>;
 
 /// <summary>
 /// The entry source version, used to notify the view to rebuild the options
 /// </summary>
-public class EntrySourceVersion: Property<long>;
+public sealed class EntrySourceVersion : Property<long>;

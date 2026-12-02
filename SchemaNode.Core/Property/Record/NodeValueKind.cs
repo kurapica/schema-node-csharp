@@ -3,4 +3,4 @@ namespace SchemaNode.Property.Record;
 /// <summary>
 /// The value schema kind record
 /// </summary>
-public class NodeValueKind : RecordProperty<string>;
+public sealed class NodeValueKind : RecordProperty<string>;

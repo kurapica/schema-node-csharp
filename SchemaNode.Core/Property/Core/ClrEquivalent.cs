@@ -3,4 +3,4 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// Declare more equivalent type for the scalar types
 /// </summary>
-public class ClrEquivalent: Property<Type>;
+public sealed class ClrEquivalent : Property<Type>;

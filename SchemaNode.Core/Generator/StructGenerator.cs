@@ -105,7 +105,12 @@ internal sealed class StructGenerator : INodeSchemaGenerator
                 Type = p.GetMetaProperty<SchemaType>()?.GetValue<string>() ?? runtime.GetTypeSchema(p.PropertyType) ?? "",
             };
             field.SetProperty<Display, LocaleString>(type.GetSummaryFromXmlDoc(p) ?? $"{schema.FullName}.{fieldName}");
-            
+
+            // Description from Locale File
+            string description = $"{schema.FullName}.{fieldName}.{nameof(Description).ToLowerInvariant()}";
+            if (Locale.Exist(description))
+                field.SetProperty<Description, LocaleString>(description);
+
             // Extension Properties
             foreach (IProperty property in p.GetMetaPropertiesForSchema<IProperty>(runtime, SCHEMA_KIND_NODE_STRUCT_FIELD))
                 field.SetProperty(property);

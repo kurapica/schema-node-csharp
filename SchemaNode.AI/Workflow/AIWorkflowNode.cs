@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.AI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Options;
+using SchemaNode.AI.Runtime;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Property.Core;
@@ -9,19 +9,21 @@ using SchemaNode.Runtime;
 using SchemaNode.Schema;
 using SchemaNode.Workflow;
 using static SchemaNode.Utility.WorkflowConstant;
+using static SchemaNode.AI.Utility.Constant;
 using ValueType = SchemaNode.Runtime.ValueType;
 
 namespace SchemaNode.AI.Workflow;
 
 /// <summary>
 /// A small schema generation agent: it takes configuration, prompts and upstream workflow data,
-/// and produces one validated payload of the declared target schema type. The model, endpoint and
-/// transport come from the registered <see cref="IChatClient"/>.
+/// and produces one validated payload of the declared target schema type. The model call is owned
+/// by the unified <see cref="AIChatRuntime"/>.
 /// </summary>
-[Meta<SchemaType>("system.workflow.ai.generate")]
+[Meta<Property.Workflow.WorkflowKind>(WORKFLOW_KIND_AI)]
+[Meta<SchemaType>(NS_SYSTEM_WORKFLOW_AI_NODE)]
 [Meta<OfNodeKind>(NODE_KIND_WORKFLOW_NODE)]
-public sealed class AIWorkflowNode
-    : BaseWorkflow, IWorkflowSettings<AIWorkflowSettings>, IWorkflowSession<AIWorkflowSession>, IWorkflowPayload<JsonNode>
+public sealed class AIWorkflowNode<T>
+    : BaseWorkflow, IWorkflowSettings<AIWorkflowSettings>, IWorkflowSession<AIWorkflowSession>, IWorkflowPayload<T>
 {
     private static readonly JsonSerializerOptions SettingsJson = new(JsonSerializerDefaults.Web);
     private string? _settingsError;
@@ -92,12 +94,12 @@ public sealed class AIWorkflowNode
             return session;
         }
 
-        IChatClient? chatClient = context.GetService<IChatClient>();
-        if (chatClient is null)
+        AIChatRuntime? runtime = context.GetService<AIChatRuntime>();
+        if (runtime is null)
         {
             context.Error(
                 this,
-                "AI workflow requires a registered IChatClient. " +
+                "AI workflow requires a registered AIChatRuntime. " +
                 "Call AddSchemaChat or AddSchemaAiWorkflow on the host.");
             return session;
         }
@@ -106,13 +108,13 @@ public sealed class AIWorkflowNode
         int maxRetries = Math.Clamp(settings.MaxRetries ?? 3, 0, 10);
         int maxMetadataChars = Math.Max(0, settings.MaxMetadataChars ?? 6000);
 
-        List<string> blocks = BuildPromptBlocks(context, settings, prompt, input);
+        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt, input);
         AIWorkflowRunResult result;
         try
         {
             result = await AIWorkflowRunner.RunAsync(
                 context,
-                chatClient,
+                runtime,
                 aiOptions,
                 new AIWorkflowRunRequest
                 {
@@ -121,6 +123,7 @@ public sealed class AIWorkflowNode
                     SystemPrompt = settings.SystemPrompt,
                     Instruction = settings.Instruction,
                     PromptBlocks = blocks,
+                    Data = data,
                     MaxMetadataChars = maxMetadataChars,
                 },
                 CancellationToken.None).ConfigureAwait(false);
@@ -136,6 +139,8 @@ public sealed class AIWorkflowNode
         if (result.Succeeded)
         {
             session.LastError = null;
+            if (ToJsonNode(result.Value) is { } payload)
+                context.LogWorkflow(this, payload);
             context.Done(this, result.Value);
             return session;
         }
@@ -151,13 +156,14 @@ public sealed class AIWorkflowNode
     /// <inheritdoc />
     public Task ReleaseSessionAsync(WorkflowContext context, AIWorkflowSession? session) => Task.CompletedTask;
 
-    private static List<string> BuildPromptBlocks(
+    private static (List<string> Text, List<AIChatDataBlock> Data) BuildPromptBlocks(
         WorkflowContext context,
         AIWorkflowSettings settings,
         string? prompt,
         JsonNode? input)
     {
         List<string> blocks = [];
+        List<AIChatDataBlock> data = [];
 
         if (!string.IsNullOrWhiteSpace(prompt))
             blocks.Add("Call prompt:\n" + prompt.Trim());
@@ -175,7 +181,7 @@ public sealed class AIWorkflowNode
                 case AIWorkflowPromptSourceKind.Context:
                     hasContextSource = true;
                     if (input is not null)
-                        blocks.Add(FormatBlock(source.Label ?? "Current workflow context", input.ToJsonString()));
+                        data.Add(new AIChatDataBlock(source.Label ?? "input", input.DeepClone()));
                     break;
 
                 case AIWorkflowPromptSourceKind.Payload:
@@ -192,16 +198,40 @@ public sealed class AIWorkflowNode
                     }
 
                     string? text = RenderPayload(payload);
-                    if (!string.IsNullOrWhiteSpace(text))
-                        blocks.Add(FormatBlock(source.Label ?? $"PayloadField '{access}'", text));
+                    if (string.IsNullOrWhiteSpace(text)) break;
+
+                    string label = source.Label ?? $"PayloadField '{access}'";
+                    try
+                    {
+                        data.Add(new AIChatDataBlock(label, JsonNode.Parse(text)));
+                    }
+                    catch (JsonException)
+                    {
+                        blocks.Add(FormatBlock(label, text));
+                    }
                     break;
             }
         }
 
         if (input is not null && !hasContextSource)
-            blocks.Add(FormatBlock("Current workflow context", input.ToJsonString()));
+            data.Add(new AIChatDataBlock("input", input.DeepClone()));
 
-        return blocks;
+        return (blocks, data);
+    }
+
+    private static JsonNode? ToJsonNode(IValueAccess? value)
+    {
+        if (value is null) return null;
+        string? text = RenderPayload(value);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            return JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+            return JsonValue.Create(text);
+        }
     }
 
     private static string FormatBlock(string label, string content)

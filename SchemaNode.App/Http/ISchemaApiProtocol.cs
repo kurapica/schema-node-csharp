@@ -1,7 +1,5 @@
-using System.ComponentModel.DataAnnotations;
-using System.Diagnostics;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +11,12 @@ using SchemaNode.Enum;
 using SchemaNode.Function;
 using SchemaNode.Utility;
 using Swashbuckle.AspNetCore.SwaggerGen;
+using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Nodes;
 using TimeZoneConverter;
+using static SchemaNode.Function.SystemStr;
 
 // ReSharper disable CollectionNeverQueried.Global
 // ReSharper disable UnusedAutoPropertyAccessor.Global
@@ -50,6 +53,106 @@ public interface ISchemaApiProtocol
     /// </summary>
     IResult GenerateErrorResponse(SchemaContext context, SchemaApiErrorCode code, string? message = null,
         IReadOnlyDictionary<string, object>? data = null);
+
+
+    private async Task<(IResult?, TRequest?, IFormFileCollection?)> PrepareRequest<TApi, TRequest, TResponse>(HttpContext ctx)
+        where TApi : SchemaApi<TRequest, TResponse>
+        where TRequest : SchemaApiRequest
+        where TResponse : SchemaApiResponse
+    {
+        var provider = ctx.RequestServices;
+        var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<TApi>();
+        var context = provider.GetRequiredService<SchemaContext>();
+
+        // Limit the max payload length
+        if (ctx.Request.ContentLength.HasValue && ctx.Request.ContentLength.Value > SchemaNodeConfig.Current.MaxPayloadCount)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            return (GenerateErrorResponse(context, SchemaApiErrorCode.PayloadToLarge, "The request body is too large."), null, null);
+        }
+
+        // Parse request.
+        logger.LogDebug("{name} API is being executed ...", typeof(TApi).Name);
+        ctx.Request.EnableBuffering();
+
+        string requestBody = "";
+        IFormFileCollection? files = null;
+        try
+        {
+            if (ctx.Request.ContentType != null && ctx.Request.ContentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                ctx.Request.Body.Position = 0;
+                requestBody = await new StreamReader(ctx.Request.Body).ReadToEndAsync().ConfigureAwait(false);
+            }
+            else if (ctx.Request.ContentType != null && ctx.Request.ContentType.Contains("multipart/form-data", StringComparison.OrdinalIgnoreCase))
+            {
+                files = ctx.Request.Form.Files;
+                JsonObject result = new();
+                foreach (KeyValuePair<string, StringValues> item in ctx.Request.Form)
+                {
+                    if (item.Value.Count == 0) continue;
+                    string? data = item.Value[0];
+                    if (string.IsNullOrWhiteSpace(data)) continue;
+
+                    JsonNode? node;
+                    try
+                    {
+                        node = JsonNode.Parse(data);
+                    }
+                    catch
+                    {
+                        node = JsonValue.Create(data);
+                    }
+
+                    if (node != null)
+                        result.Add(item.Key, node);
+                }
+                requestBody = result.ToString();
+            }
+        }
+        catch
+        {
+            return (GenerateErrorResponse(context, SchemaApiErrorCode.ParseFailed, "Failed to read the request data."), null, null);
+        }
+
+
+        TRequest request;
+        try
+        {
+            request = ReadRequest<TRequest>(context, requestBody);
+
+            // time zone
+            if (!string.IsNullOrWhiteSpace(request.TimeZone) && TZConvert.TryGetTimeZoneInfo(request.TimeZone, out var tz))
+                context.SetContextItem(tz);
+
+            // locale
+            if (!string.IsNullOrWhiteSpace(request.Locale))
+                context.Locale = request.Locale;
+
+            // date format
+            if (request.DateFormat.HasValue && request.DateFormat != DateFormatMode.Iso8601)
+                request = ReadRequest<TRequest>(context, requestBody, request.DateFormat); // re-read the request with the correct date format
+        }
+        catch (Exception ex)
+        {
+            return (GenerateErrorResponse(context, SchemaApiErrorCode.ParseFailed, ex.Message), null, null);
+        }
+
+        // Validate request.
+        try
+        {
+            List<ValidationResult> results = [];
+            if (!Validator.TryValidateObject(request, new ValidationContext(request), results, true))
+            {
+                return (GenerateErrorResponse(context, SchemaApiErrorCode.InvalidParams, "The request parameters are invalid.", GetValidationErrors(results)), null, null);
+            }
+        }
+        catch (Exception ex)
+        {
+            return (GenerateErrorResponse(context, SchemaApiErrorCode.InternalError, ex.GetInnermostException().Message), null, null);
+        }
+        return (null, request, files);
+    }
     
     /// <summary>
     /// Process the schema api request
@@ -63,86 +166,9 @@ public interface ISchemaApiProtocol
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<TApi>();
         var context = provider.GetRequiredService<SchemaContext>();
 
-        // Parse request.
-        logger.LogDebug("{name} API is being executed ...", typeof(TApi).Name);
-        ctx.Request.EnableBuffering();
-        
-        string requestBody = "";
-        IFormFileCollection? files = null;
-        try
-        {
-            if (ctx.Request.ContentType != null && ctx.Request.ContentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
-            {
-                ctx.Request.Body.Position = 0;
-                requestBody = await new StreamReader(ctx.Request.Body).ReadToEndAsync().ConfigureAwait(false);
-            }
-            else if (ctx.Request.ContentType != null && ctx.Request.ContentType.Contains("multipart/form-data", StringComparison.OrdinalIgnoreCase))
-            {
-                files = ctx.Request.Form.Files;
-                JsonObject result = new ();
-                foreach (KeyValuePair<string, StringValues> item in ctx.Request.Form)
-                {
-                    if (item.Value.Count ==0) continue;
-                    string? data = item.Value[0];
-                    if (string.IsNullOrWhiteSpace(data)) continue;
-
-                    JsonNode? node;
-                    try
-                    {
-                        node = JsonNode.Parse(data);
-                    }
-                    catch
-                    {
-                        node = JsonValue.Create(data);
-                    }
-                    
-                    if (node != null)
-                        result.Add(item.Key, node);
-                }
-                requestBody = result.ToString();
-            }
-        }
-        catch
-        {
-            return GenerateErrorResponse(context, SchemaApiErrorCode.ParseFailed, "Failed to read the request data.");
-        }
-        
-        
-        TRequest request;
-        try
-        {
-            request = ReadRequest<TRequest>(context, requestBody);
-            
-            // time zone
-            if (!string.IsNullOrWhiteSpace(request.TimeZone) && TZConvert.TryGetTimeZoneInfo(request.TimeZone, out var tz))
-                context.SetContextItem(tz);
-            
-            // locale
-            if (!string.IsNullOrWhiteSpace(request.Locale))
-                context.Locale = request.Locale;
-            
-            // date format
-            if (request.DateFormat.HasValue && request.DateFormat != DateFormatMode.Iso8601)
-                request = ReadRequest<TRequest>(context, requestBody, request.DateFormat); // re-read the request with the correct date format
-        }
-        catch (Exception ex)
-        {
-            return GenerateErrorResponse(context, SchemaApiErrorCode.ParseFailed,  ex.Message);
-        }
-
-        // Validate request.
-        try
-        {
-            List<ValidationResult> results = [];
-            if (!Validator.TryValidateObject(request, new ValidationContext(request), results, true))
-            {
-                return GenerateErrorResponse(context, SchemaApiErrorCode.InvalidParams, "The request parameters are invalid.", GetValidationErrors(results));
-            }
-        }
-        catch (Exception ex)
-        {
-            return GenerateErrorResponse(context, SchemaApiErrorCode.InternalError, ex.GetInnermostException().Message);
-        }
+        (IResult? result, TRequest? request, IFormFileCollection? files) = await PrepareRequest<TApi, TRequest, TResponse>(ctx);
+        if (result != null) return result;
+        if (request == null) return Results.BadRequest();
 
         Stopwatch watch = Stopwatch.StartNew();
 
@@ -200,6 +226,81 @@ public interface ISchemaApiProtocol
             );
         }
         return GenerateResult(context, response, request.DateFormat);
+    }
+
+    /// <summary>
+    /// Process the schema api request
+    /// </summary>
+    public async Task ProcessStreamAsync<TApi, TRequest, TResponse>(HttpContext ctx)
+        where TApi : SchemaApi<TRequest, TResponse>
+        where TRequest : SchemaApiRequest
+        where TResponse : SchemaApiResponse
+    {
+
+        var provider = ctx.RequestServices;
+        var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger<TApi>();
+        var context = provider.GetRequiredService<SchemaContext>();
+
+        // Check request
+        (IResult? result, TRequest? request, IFormFileCollection? files) = await PrepareRequest<TApi, TRequest, TResponse>(ctx);
+        if (result != null)
+        {
+            await result.ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+        if (request == null)
+        {
+            await Results.BadRequest().ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
+        // Call main
+        bool inited = true;
+        try
+        {
+            TApi api = provider.GetRequiredService<TApi>();
+            request.Context = ctx;
+            request.Files = files;
+            await foreach(string r in api._ExecuteStreamAsync(request, logger)
+                .WithCancellation(ctx.RequestAborted)
+                .ConfigureAwait(false))
+            {
+                if (inited)
+                {
+                    inited = false;
+                    ctx.Response.StatusCode = StatusCodes.Status200OK;
+                    ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                    ctx.Response.Headers.CacheControl = "no-cache";
+                    ctx.Response.Headers.Connection = "keep-alive";
+                    ctx.Response.Headers["X-Accel-Buffering"] = "no";
+                    ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+                }
+                await ctx.Response.WriteAsync(r, ctx.RequestAborted);
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+            }
+        }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            // The client closed the connection; nothing to write.
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            logger.LogError(ex, "{name} API execution failed - Unauthorized.", typeof(TApi).Name);
+            await Results.StatusCode(StatusCodes.Status403Forbidden).ExecuteAsync(ctx).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "{name} API execution failed.", typeof(TApi).Name);
+            if (!inited)
+                await GenerateErrorResponse(context, SchemaApiErrorCode.InternalError, ex.GetInnermostException().Message)
+                    .ExecuteAsync(ctx).ConfigureAwait(false);
+            else
+            {
+                // TODO
+                await ctx.Response.WriteAsync(ex.Message, ctx.RequestAborted);
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+            }
+        }
     }
 
     /// <summary>
@@ -302,7 +403,7 @@ public interface ISchemaApiProtocol
         }
         else
         {
-            string? example = schema.Example?.ToString();
+            string? example = schema.Examples?.ToString();
             return JsonValue.Create($"{schema.Type.ToString()?.ToLower()}{(!string.IsNullOrEmpty(schema.Format) ? $"[{schema.Format}]" : "")}{(example != null ? $":{example}" : "")}");
         }
     }

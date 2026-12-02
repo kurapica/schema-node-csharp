@@ -133,7 +133,13 @@ internal sealed class FunctionGenerator : INodeSchemaGenerator
             }
 
             // Display
-            arg.SetProperty<Display, LocaleString>(method.GetSummaryFromXmlDoc(p) ??  arg.Name);
+            string key = ($"{schema.FullName}.{arg.Name}").ToLowerInvariant();
+            arg.SetProperty<Display, LocaleString>(method.GetSummaryFromXmlDoc(p) ?? (Locale.Exist(key) ? key :  arg.Name));
+
+            // Description from Locale File
+            key = ($"{schema.FullName}.{arg.Name}.{nameof(Description).ToLowerInvariant()}").ToLowerInvariant();
+            if (Locale.Exist(key))
+                arg.SetProperty<Description, LocaleString>(key);
 
             // Default
             if (defaultProp?.Value != null)

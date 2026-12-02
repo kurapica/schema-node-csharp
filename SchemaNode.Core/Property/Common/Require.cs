@@ -12,10 +12,10 @@ namespace SchemaNode.Property.Common;
 /// </summary>
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Require)}")]
-public class Require : Property<bool>, IConstraintProperty
+public sealed class Require : Property<bool>, IConstraintProperty
 {
     /// <inheritdoc/>
-    public virtual bool? Validate(SchemaContext context, IValueAccess node)
+    public bool? Validate(SchemaContext context, IValueAccess node)
     {
         if (!HasValue) return null;
         return Value != true
@@ -25,7 +25,7 @@ public class Require : Property<bool>, IConstraintProperty
     }
 
     /// <inheritdoc/>
-    public virtual Task<bool?> ValidateAsync(SchemaContext context, IValueAccess node, CancellationToken token = default)
+    public Task<bool?> ValidateAsync(SchemaContext context, IValueAccess node, CancellationToken token = default)
         => Task.FromResult(Validate(context, node));
 
     /// <inheritdoc/>

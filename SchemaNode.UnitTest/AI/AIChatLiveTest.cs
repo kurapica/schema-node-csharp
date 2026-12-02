@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.AI;
-using SchemaNode.AI.Chat;
-using SchemaNode.Schema.Validation;
+using SchemaNode.AI.Contract;
+using SchemaNode.AI.Options;
 
 namespace SchemaNode.UnitTest.AI;
 
@@ -40,7 +39,7 @@ public class AIChatLiveTest : Base.AppTestBase
     }
 
     [TestMethod]
-    public async Task Live_Ollama_ProducesMinMaxWithLowLimitRelation()
+    public async Task Live_Ollama_AnswersPlainChat()
     {
         if (!LiveEnabled)
         {
@@ -49,24 +48,8 @@ public class AIChatLiveTest : Base.AppTestBase
             return;
         }
 
-        JsonNode current = JsonNode.Parse("""
-        {
-          "namespace": "",
-          "name": "",
-          "kind": "struct",
-          "display": "MinMax",
-          "struct": { "fields": [] }
-        }
-        """)!;
-
-        Console.WriteLine("=== CURRENT EDITOR CONTENT SENT AS TARGET ===");
-        Console.WriteLine(current.ToJsonString());
-        Console.WriteLine();
-
         const string userMessage =
-            "Create a struct named minmax with two integer fields: min and max. " +
-            "Make max carry the lower limit of min, so max can never be lower than min. " +
-            "Use English display labels. Keep the namespace exactly as it is.";
+            "In one short paragraph, explain what a SchemaNode struct type is.";
 
         using IServiceScope scope = Provider.CreateScope();
         IAIChat chat = scope.ServiceProvider.GetRequiredService<IAIChat>();
@@ -78,7 +61,6 @@ public class AIChatLiveTest : Base.AppTestBase
         await foreach (AIChatUpdate update in chat.ChatAsync(new AIChatRequest
         {
             UserContent = userMessage,
-            Target = new AIChatTarget { Schema = current, IsNew = true },
             Options = new AIChatGenerationOptions(),
             Stream = true,
         }))
@@ -109,45 +91,11 @@ public class AIChatLiveTest : Base.AppTestBase
         Console.WriteLine($"message={result?.Message}");
         Console.WriteLine($"toolCalls={string.Join(", ", result?.ToolCalls ?? [])}");
         Console.WriteLine($"errorCode={result?.ErrorCode}");
-        foreach (SchemaValidationError error in result?.Errors ?? [])
-            Console.WriteLine($"error: {error.Path}: {error.Code} - {error.Message}");
-        Console.WriteLine("=== FINAL SCHEMA (MODEL OUTPUT) ===");
-        Console.WriteLine(result?.Schema?.ToJsonString() ?? "(none)");
-
-        SchemaChatSession session = scope.ServiceProvider.GetRequiredService<SchemaChatSession>();
-        Console.WriteLine("=== TOOL ERRORS ===");
-        foreach (string error in session.ToolErrors)
-            Console.WriteLine(error);
-        Console.WriteLine($"proposal={session.Proposal?.Summary ?? "(none)"}");
-
         Console.WriteLine($"=== ELAPSED {stopwatch.Elapsed.TotalSeconds:F1}s ===");
 
         Assert.IsNotNull(result, "The live run did not produce a completed result.");
-        Assert.AreEqual(AIChatResultKind.SchemaChange, result!.Kind,
-            $"The live model did not produce a valid schema change. Message: {result.Message} " +
-            $"Errors: {string.Join("; ", result.Errors.Select(error => $"{error.Code}: {error.Message}"))}");
-        Assert.IsTrue(result.Change?.IsValid, "The server side validator rejected the candidate.");
-
-        JsonNode schema = result.Schema!;
-        Assert.AreEqual("", schema["namespace"]?.GetValue<string>(),
-            "The model changed the editor namespace.");
-        Assert.AreEqual("struct", schema["kind"]?.GetValue<string>());
-
-        JsonArray? fields = schema["struct"]?["fields"] as JsonArray;
-        Assert.IsNotNull(fields);
-        string[] fieldNames = fields!.Select(field => field?["name"]?.GetValue<string>() ?? "").ToArray();
-        CollectionAssert.Contains(fieldNames, "min");
-        CollectionAssert.Contains(fieldNames, "max");
-
-        JsonArray? relations = schema["struct"]?["relations"] as JsonArray;
-        Assert.IsNotNull(relations, "The model output does not contain any relation.");
-        JsonNode? relation = relations!.FirstOrDefault(item =>
-            item?["target"]?.GetValue<string>() == "max" &&
-            item?["property"]?.GetValue<string>() == "lowlimit");
-        Assert.IsNotNull(relation, "No relation targets max.lowlimit.");
-        Assert.AreEqual("system.intrinsic.assign<system.int>",
-            relation!["call"]?["func"]?.GetValue<string>());
-        Assert.AreEqual("min",
-            relation!["call"]?["args"]?[0]?["source"]?.GetValue<string>());
+        Assert.AreEqual(AIChatResultKind.Chat, result!.Kind,
+            $"The live model did not answer. Message: {result.Message} Code: {result.ErrorCode}");
+        Assert.IsNotEmpty(result.Message ?? string.Empty);
     }
 }

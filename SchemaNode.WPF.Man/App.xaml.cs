@@ -5,7 +5,7 @@ using Prism.DryIoc;
 using Prism.Ioc;
 using Prism.Navigation.Regions;
 using SchemaNode.AI;
-using SchemaNode.AI.Chat;
+using SchemaNode.AI.Options;
 using SchemaNode.Api.Client;
 using SchemaNode.Data;
 using SchemaNode.Schema.Provider;

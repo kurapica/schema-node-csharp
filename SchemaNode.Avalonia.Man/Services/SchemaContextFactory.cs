@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
-using SchemaNode.AI.Chat;
 using SchemaNode.Api.Client;
 using SchemaNode.Context;
 using SchemaNode.Http;
 using SchemaNode.Avalonia.View.Localization;
+using SchemaNode.AI.Contract;
 
 namespace SchemaNode.Avalonia.Man.Services;
 

@@ -17,4 +17,4 @@ namespace SchemaNode.Property.Struct;
 [Meta<InVisible>(true)]
 [Meta<PropertyValueType>(typeof(SchemaKind))]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRUCT}.{nameof(Attach)}")]
-public class Attach : Property<string>;
+public sealed class Attach : Property<string>;

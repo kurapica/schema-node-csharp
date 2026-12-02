@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Array;
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_ARRAY}.{nameof(Primary)}")]
 [Meta<Static>(true)]
 [Relation<BlackList, Call>($"{nameof(Primary)}.{ARRAY_ELEMENT}", $"{NS_SYSTEM_INTRINSIC}.{nameof(SystemIntrinsic.assign)}", $"@{nameof(Primary)}.{ARRAY_PREVIOUS}")]
-public class Primary : Property<string[]>, IConstraintProperty;
+public sealed class Primary : Property<string[]>, IConstraintProperty;

@@ -17,8 +17,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Cszy.DistributedLock.Medallion" Version="0.0.240" />
-    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.2.2" />
+    <PackageReference Include="Cszy.DistributedLock.Medallion" Version="0.0.265" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

@@ -15,4 +15,4 @@ namespace SchemaNode.Property.Core;
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.entrysource>")]
-public class EntrySourceProvider: FuncCallProperty;
+public sealed class EntrySourceProvider : FuncCallProperty;

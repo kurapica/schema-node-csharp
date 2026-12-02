@@ -1,21 +1,23 @@
-using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Node;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
-using SchemaNode.Property.Record;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Record;
+using SchemaNode.Property.Struct;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
 using SchemaNode.Struct;
 using SchemaNode.Utility;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using static SchemaNode.Utility.Constant;
 using NamespaceType = SchemaNode.Runtime.NamespaceType;
 using NodeType = SchemaNode.Property.Core.NodeType;
 using SchemaType = SchemaNode.Property.Core.SchemaType;
-using SchemaNode.Property.Struct;
 
 namespace SchemaNode.Service;
 
@@ -191,9 +193,85 @@ internal sealed class NodeRuntimeStageHandler : IRuntimeStageHandler
             foreach (Type type in schemaTypes)
                 GenerateSchema(type, defaultNs);
         }
-        
+
         #endregion
-        
+
+        #region Type Import
+
+        // 1. Built-in type files embedded in the given assemblies
+        if (assemblies is not null)
+        {
+            foreach (Assembly assembly in assemblies)
+            {
+                foreach (string name in assembly.GetManifestResourceNames())
+                {
+                    if (name.IndexOf(".type.") < 0 || !name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        using Stream? stream = assembly.GetManifestResourceStream(name);
+                        if (stream is null) continue;
+
+                        JsonNode? node = await JsonNode.ParseAsync(stream).ConfigureAwait(false);
+                        if (node is JsonArray arr)
+                        {
+                            NodeSchema[]? schemas = arr.ConvertTo<NodeSchema[]>();
+                            if (schemas is { Length: > 0 })
+                            {
+                                foreach (var schema in schemas)
+                                    runtime.SaveSystemSchema(schema);
+                            }
+                        }
+                        else if (node is JsonObject obj)
+                        {
+                            NodeSchema? schema = obj.ConvertTo<NodeSchema>();
+                            if (schema != null)
+                                runtime.SaveSystemSchema(schema);
+                        }
+                    }
+                    catch
+                    {
+                        // ignore unreadable or malformed embedded resources
+                    }
+                }
+            }
+        }
+
+        // 2. Locale JSON files in the output directory
+        string directory = Path.Combine(AppContext.BaseDirectory, "type");
+        if (Directory.Exists(directory))
+        {
+            foreach (string file in Directory.GetFiles(directory, "*.json"))
+            {
+                try
+                {
+                    // only node type allowed
+                    var stream = new FileStream(file, FileMode.Open, FileAccess.Read);
+                    JsonNode? node = await JsonNode.ParseAsync(stream).ConfigureAwait(false);
+                    if (node is JsonArray arr)
+                    {
+                        NodeSchema[]? schemas = arr.ConvertTo<NodeSchema[]>();
+                        if (schemas is { Length: > 0 })
+                        {
+                            foreach (var schema in schemas)
+                                runtime.SaveSystemSchema(schema);
+                        }
+                    }
+                    else if (node is JsonObject obj)
+                    {
+                        NodeSchema? schema = obj.ConvertTo<NodeSchema>();
+                        if (schema != null)
+                            runtime.SaveSystemSchema(schema);
+                    }
+                }
+                catch
+                {
+                    // ignore unreadable or malformed embedded resources
+                }
+            }
+        }
+
+        #endregion
+
         #region System Context Items
 
         // system.context

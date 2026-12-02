@@ -11,4 +11,4 @@ namespace SchemaNode.Property.Common;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.init")]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.type>")]
-public class Init : FuncCallProperty;
+public sealed class Init : FuncCallProperty;

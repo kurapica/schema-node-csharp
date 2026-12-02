@@ -13,4 +13,4 @@ namespace SchemaNode.Property.Core;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public class KindProvider: Property<string>;
+public sealed class KindProvider: Property<string>;

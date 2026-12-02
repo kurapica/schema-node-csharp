@@ -7,7 +7,6 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.AI;
-using SchemaNode.AI.Chat;
 using SchemaNode.Api.Client;
 using SchemaNode.Avalonia.Man.Infrastructure;
 using SchemaNode.Avalonia.Man.Navigation;
@@ -19,6 +18,7 @@ using SchemaNode.Data;
 using SchemaNode.Schema.Provider;
 using SchemaNode.Service;
 using SchemaNode.Utility;
+using SchemaNode.AI.Options;
 
 namespace SchemaNode.Avalonia.Man;
 

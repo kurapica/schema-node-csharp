@@ -15,7 +15,7 @@ namespace SchemaNode.Property.Array;
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_ARRAY}.valid")]
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
-public class ArrayValue: Property<bool>, IConstraintProperty
+public sealed class ArrayValue: Property<bool>, IConstraintProperty
 {
     public override bool HasValue => true;
 

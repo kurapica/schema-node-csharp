@@ -5,7 +5,7 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// The runtime type for schema
 /// </summary>
-public class SchemaGenerator : Property<Type>
+public sealed class SchemaGenerator : Property<Type>
 {
     public override void SetValue<TValue>(TValue value)
     {

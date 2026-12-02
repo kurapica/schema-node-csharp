@@ -101,7 +101,7 @@ public static class ManSchemaViews
         // Function definitions use the card layout (return / argument cards / expression cards).
         registry.RegisterType(FunctionSchemaType, ManTemplateKeys.Function, SchemaViewRole.Field);
 
-        // Workflow steps are a DAG, not tabular data: the generic table exposes every step field
+        // SchemaType steps are a DAG, not tabular data: the generic table exposes every step field
         // as a column and hides the graph. Project an ordered summary instead and keep editing on
         // the workflow canvas (WorkflowConfigView).
         registry.RegisterType(WorkflowStepsArray, ManTemplateKeys.WorkflowSteps, SchemaViewRole.Field, wrapperFactory: node =>

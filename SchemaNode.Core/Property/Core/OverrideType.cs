@@ -13,4 +13,4 @@ namespace SchemaNode.Property.Core;
 [Meta<Visible>(false)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_CORE}.{nameof(OverrideType)}")]
 [Meta<PropertyValueType>(typeof(Schema.ValueType))]
-public class OverrideType : Property<string>;
+public sealed class OverrideType : Property<string>;

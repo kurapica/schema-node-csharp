@@ -15,4 +15,4 @@ namespace SchemaNode.Property.Struct;
 [Meta<Visible>(false)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRUCT}.{nameof(OverrideFields)}")]
 [Meta<PropertyValueType>(typeof(Schema.ValueType))]
-public class OverrideFields : Property<StructFieldSchema[]>;
+public sealed class OverrideFields : Property<StructFieldSchema[]>;

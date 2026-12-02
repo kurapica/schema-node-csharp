@@ -19,7 +19,7 @@ namespace SchemaNode.Property.String;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public class AccessValueTypeResolver: Property<string>
+public sealed class AccessValueTypeResolver : Property<string>
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)

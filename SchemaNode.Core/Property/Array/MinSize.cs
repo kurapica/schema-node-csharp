@@ -20,7 +20,7 @@ namespace SchemaNode.Property.Array;
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_ARRAY}.{nameof(MinSize)}")]
 [Meta<LowLimitInt>(0L)]
 [Relation<UpLimitInt, Call>(nameof(MinSize), $"{NS_SYSTEM_INTRINSIC}.{nameof(SystemIntrinsic.assign)}", $"@{nameof(MaxSize)}")]
-public class MinSize : Property<long>, IConstraintProperty
+public sealed class MinSize : Property<long>, IConstraintProperty
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)
@@ -37,7 +37,7 @@ public class MinSize : Property<long>, IConstraintProperty
     /// <summary>
     /// Validate the array data node with sync mode
     /// </summary>
-    public virtual bool? ValidateArray(SchemaContext context, ArrayNode node)
+    public bool? ValidateArray(SchemaContext context, ArrayNode node)
     {
         if (!HasValue) return null;
         return node.Count >= Value;

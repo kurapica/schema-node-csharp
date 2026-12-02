@@ -11,4 +11,4 @@ namespace SchemaNode.Property.Property;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_PROPERTY}.{nameof(Static)}")]
 [Meta<Static>(true)]
-public class Static : Property<bool>;
+public sealed class Static : Property<bool>;

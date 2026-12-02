@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+﻿﻿using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.Avalonia.Man.ViewModels;
 using SchemaNode.Avalonia.Man.Views;

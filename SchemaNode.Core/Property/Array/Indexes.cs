@@ -16,11 +16,11 @@ namespace SchemaNode.Property.Array;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_ARRAY}.{nameof(Indexes)}")]
 [Meta<Static>(true)]
-public class Indexes : Property<DataIndex[]>, IConstraintProperty;
+public sealed class Indexes : Property<DataIndex[]>, IConstraintProperty;
 
 
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_ARRAY}.index")]
-public class DataIndex{
+public sealed class DataIndex{
     /// <summary>
     /// The name of the index
     /// </summary>

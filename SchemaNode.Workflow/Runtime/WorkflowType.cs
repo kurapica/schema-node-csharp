@@ -1,6 +1,8 @@
 using System.Reactive;
 using System.Reflection;
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using SchemaNode.Context;
 using SchemaNode.Enum.Workflow;
@@ -23,6 +25,7 @@ public sealed class WorkflowType : NodeType
     private WorkflowSchema? _workflowSchema;
     private NodeType[]? _refTypes;
     private WorkflowStepSchema[] _steps => _workflowSchema?.Steps ?? [];
+    private BaseWorkflow? _firstNode = null;
 
     #endregion
 
@@ -47,6 +50,11 @@ public sealed class WorkflowType : NodeType
     /// The workflow arguments
     /// </summary>
     public FunctionNodeArgument[] Args { get; private set; } = [];
+
+    /// <summary>
+    /// Whether the workflow is forkable
+    /// </summary>
+    public bool IsForkable => _steps.Any(s => s.Fork == true);
 
     #endregion
 
@@ -115,10 +123,43 @@ public sealed class WorkflowType : NodeType
                 Error ??= WorkflowErrorCodes.WORKFLOW_NODE_VALUE_TYPE_NOT_VALID;
         }
         _refTypes = refTypes.Count == 0 ? null : refTypes.ToArray();
+
+        // Validate the graph shape on load, a broken definition must not fail while processing
+        HashSet<string> stepNames = new(StringComparer.Ordinal);
+        foreach (WorkflowStepSchema node in _steps)
+        {
+            if (string.IsNullOrWhiteSpace(node.Name) || !stepNames.Add(node.Name))
+            {
+                Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
+                return;
+            }
+        }
+
+        int entryCount = 0;
+        foreach (WorkflowStepSchema node in _steps)
+        {
+            if (node.Previous is not { Length: > 0 })
+            {
+                entryCount++;
+                continue;
+            }
+
+            foreach (string previous in node.Previous)
+            {
+                if (stepNames.Contains(previous)) continue;
+                Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
+                return;
+            }
+        }
+
+        // should have only one entry node, no entry means a cycle
+        if (_steps.Length > 0 && entryCount != 1)
+            Error ??= WorkflowErrorCodes.WORKFLOW_GRAPH_NOT_VALID;
     }
 
     public override void Unload()
     {
+        _firstNode = null;
         Payload = null;
         Args = [];
         _refTypes = null;
@@ -165,89 +206,92 @@ public sealed class WorkflowType : NodeType
     {
         if (Error != null || IsGeneric) return null;
 
-        // init the workflow nodes
-        List<BaseWorkflow> topNodes = [];
-        Dictionary<string, BaseWorkflow> workflows = [];
-
         try
         {
-            foreach (var node in _steps)
+            if (_firstNode is null)
             {
-                if (token.IsCancellationRequested) return null;
-                var workflowType = await context.GetNodeTypeAsync(node.Type, token: token).ConfigureAwait(false) as WorkflowNodeType;
-                Type csharpType = workflowType?.GetCsharpType() ?? throw new InvalidOperationException($"BaseWorkflow type {node.Type} not found");
+                // init the workflow nodes
+                List<BaseWorkflow> topNodes = [];
+                Dictionary<string, BaseWorkflow> workflows = [];
 
-                // All constructors parameters goto state, init directly
-                BaseWorkflow wNode = (BaseWorkflow)Activator.CreateInstance(csharpType)!;
-                wNode.Name = node.Name;
-                wNode.Fork = node.Fork ?? false;
-                wNode.ForkKey = node.ForkKey?.ToArray();
-                wNode.UnCancelable = node.UnCancelable ?? false;
-                wNode.CancelPre = node.CancelPre ?? false;
-                wNode.SavePayload = node.SavePayload ?? false;
-
-                // payload type
-                if (node.PayloadValueType != null)
-                    wNode.PayloadType = node.PayloadValueType;
-
-                // state
-                if (workflowType.State != null && node.State != null && !node.State.IsEmpty())
+                foreach (var node in _steps)
                 {
-                    var stateType = workflowType.State?.GetCsharpType();
-                    if (stateType != null)
-                        csharpType.GetProperty(nameof(WorkflowNodeType.State), BindingFlags.Public | BindingFlags.Instance)
-                            ?.SetValue(wNode, stateType.TryConvert(node.State, out var result) ? result : null);
-                }
+                    if (token.IsCancellationRequested) return null;
+                    var workflowType = await context.GetNodeTypeAsync(node.Type, token: token).ConfigureAwait(false) as WorkflowNodeType;
+                    Type csharpType = workflowType?.GetCsharpType() ?? throw new InvalidOperationException($"BaseWorkflow type {node.Type} not found");
 
-                // details
-                await wNode.LoadAsync(context, node, token).ConfigureAwait(false);
-                Error ??= node.Error;
+                    // All constructors parameters goto state, init directly
+                    BaseWorkflow wNode = (BaseWorkflow)Activator.CreateInstance(csharpType)!;
+                    wNode.Name = node.Name;
+                    wNode.Fork = node.Fork ?? false;
+                    wNode.ForkKey = node.ForkKey?.ToArray();
+                    wNode.UnCancelable = node.UnCancelable ?? false;
+                    wNode.CancelPre = node.CancelPre ?? false;
+                    wNode.SavePayload = node.SavePayload ?? false;
 
-                // args
-                if (workflowType.Args is { Length: > 0 })
-                {
-                    wNode.Args = new CallArg[workflowType.Args.Length];
-                    if (node.Args == null || node.Args.Length != workflowType.Args.Length)
-                        throw new InvalidOperationException($"BaseWorkflow node {node.Name} arguments count mismatch, expected {workflowType.Args.Length} but got {node.Args?.Length ?? 0}");
-                    for (int i = 0; i < workflowType.Args.Length; i++)
+                    // payload type
+                    if (node.PayloadValueType != null)
+                        wNode.PayloadType = node.PayloadValueType;
+
+                    // state
+                    if (workflowType.State != null && node.State != null && !node.State.IsEmpty())
                     {
-                        var argDef = workflowType.Args[i];
-                        var argNode = node.Args[i];
-                        wNode.Args[i] = new CallArg
+                        var stateType = workflowType.State?.GetCsharpType();
+                        if (stateType != null)
+                            csharpType.GetProperty(nameof(WorkflowNodeType.State), BindingFlags.Public | BindingFlags.Instance)
+                                ?.SetValue(wNode, stateType.TryConvert(node.State, out var result) ? result : null);
+                    }
+
+                    // details
+                    await wNode.LoadAsync(context, node, token).ConfigureAwait(false);
+                    Error ??= node.Error;
+
+                    // args
+                    if (workflowType.Args is { Length: > 0 })
+                    {
+                        wNode.Args = new CallArg[workflowType.Args.Length];
+                        if (node.Args == null || node.Args.Length != workflowType.Args.Length)
+                            throw new InvalidOperationException($"BaseWorkflow node {node.Name} arguments count mismatch, expected {workflowType.Args.Length} but got {node.Args?.Length ?? 0}");
+                        for (int i = 0; i < workflowType.Args.Length; i++)
                         {
-                            Source = argNode.Source,
-                            Value = argNode.Value,
-                            ValueType = await context.GetNodeTypeAsync<ValueType>(argDef.Type, token: token).ConfigureAwait(false),
-                        };
+                            var argDef = workflowType.Args[i];
+                            var argNode = node.Args[i];
+                            wNode.Args[i] = new CallArg
+                            {
+                                Source = argNode.Source,
+                                Value = argNode.Value,
+                                ValueType = await context.GetNodeTypeAsync<ValueType>(argDef.Type, token: token).ConfigureAwait(false),
+                            };
+                        }
                     }
-                }
 
-                workflows.Add(wNode.Name, wNode);
+                    workflows.Add(wNode.Name, wNode);
 
-                // Relations
-                if (node.Previous is { Length: > 0 })
-                {
-                    wNode.Previous = new BaseWorkflow[node.Previous.Length];
-                    for (int j = 0; j < node.Previous.Length; j++)
+                    // Relations
+                    if (node.Previous is { Length: > 0 })
                     {
-                        var prevNode = workflows[node.Previous[j]]
-                                       ?? throw new InvalidOperationException($"Previous workflow node {node.Previous[j]} not found for node {node.Name}");
-                        wNode.Previous[j] = prevNode;
-                        prevNode.Next ??= [];
-                        prevNode.Next = prevNode.Next.Append(wNode).ToArray();
+                        wNode.Previous = new BaseWorkflow[node.Previous.Length];
+                        for (int j = 0; j < node.Previous.Length; j++)
+                        {
+                            if (!workflows.TryGetValue(node.Previous[j], out BaseWorkflow? prevNode))
+                                throw new InvalidOperationException($"Previous workflow node {node.Previous[j]} of node {node.Name} is not declared before it");
+                            wNode.Previous[j] = prevNode;
+                            prevNode.Next ??= [];
+                            prevNode.Next = prevNode.Next.Append(wNode).ToArray();
+                        }
+                    }
+                    else
+                    {
+                        topNodes.Add(wNode);
                     }
                 }
-                else
-                {
-                    topNodes.Add(wNode);
-                }
+
+                // should have only one entry node
+                if (topNodes.Count != 1)
+                    throw new InvalidOperationException($"BaseWorkflow schema {Name} should have exactly one entry node, but found {topNodes.Count}");
+
+                _firstNode = topNodes.First();
             }
-
-            // should have only one entry node
-            if (topNodes.Count != 1)
-                throw new InvalidOperationException($"BaseWorkflow schema {Name} should have exactly one entry node, but found {topNodes.Count}");
-
-            if (token.IsCancellationRequested) return null;
 
             var wfContext = ActivatorUtilities.CreateInstance<WorkflowContext>(context.Services);
             wfContext.CopySchemaContextItem(context); // copy context items
@@ -267,7 +311,6 @@ public sealed class WorkflowType : NodeType
             }
 
             // Restore
-            BaseWorkflow first = topNodes.First();
             IWorkflowContextPersistence? persistence = context.GetService<IWorkflowContextPersistence>();
             if (persistence != null)
             {
@@ -277,13 +320,13 @@ public sealed class WorkflowType : NodeType
                 {
                     // only should have one running context
                     var snapshot = result.Item1.OrderBy(s => s.Id).First();
-                    wfContext.Initialize(this, first, null, snapshot, initArgs, logObserver);
+                    wfContext.Initialize(this, _firstNode, null, snapshot, initArgs, logObserver);
                     return wfContext;
                 }
             }
 
             // Init
-            wfContext.Initialize(this, first, null, null, initArgs, logObserver);
+            wfContext.Initialize(this, _firstNode, null, null, initArgs, logObserver);
             return wfContext;
         }
         catch (Exception ex)
@@ -291,6 +334,40 @@ public sealed class WorkflowType : NodeType
             context.LogError(ex, "The init workflow failed");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Process the workflow streamly
+    /// </summary>
+    public async IAsyncEnumerable<WorkflowLog> ProcessWorkflowStreamAsync(SchemaContext context, object?[]? args = null, [EnumeratorCancellation] CancellationToken token = default)
+    {
+        Channel<WorkflowLog> channel = Channel.CreateUnbounded<WorkflowLog>();
+
+        try
+        {
+            WorkflowContext? ctx = null;
+            ctx = await ProcessWorkflowAsync(context, args ?? [], log =>
+            {
+                channel.Writer.TryWrite(log);
+                if (log.Step is null)
+                    channel.Writer.TryComplete();
+            }, token);
+            if (ctx is null)
+            {
+                // the workflow can't be started, report the definition error instead of completing silently
+                if (!string.IsNullOrWhiteSpace(Error))
+                    channel.Writer.TryWrite(new WorkflowLog(Guid.Empty, null, WorkflowStatus.Error, JsonValue.Create(Error)));
+
+                channel.Writer.TryComplete();
+            }
+        }
+        catch (Exception ex)
+        {
+            channel.Writer.TryComplete(ex);
+        }
+
+        await foreach (var log in channel.Reader.ReadAllAsync(token))
+            yield return log;
     }
 
     #endregion

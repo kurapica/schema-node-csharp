@@ -16,7 +16,7 @@ namespace SchemaNode.Property.String;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public class KindResolver: Property<bool>
+public sealed class KindResolver : Property<bool>
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)

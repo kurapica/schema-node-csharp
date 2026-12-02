@@ -9,4 +9,4 @@ namespace SchemaNode.Property.Common;
 /// </summary>
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(AsSuggest)}")]
-public class AsSuggest: Property<bool>;
+public sealed class AsSuggest: Property<bool>;

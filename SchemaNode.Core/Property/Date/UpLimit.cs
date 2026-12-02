@@ -11,7 +11,7 @@ namespace SchemaNode.Property.Date;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_DATE, SCHEMA_KIND_NODE_DATE_DEFINE, SCHEMA_KIND_NODE_DATE_USAGE)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_DATE}.uplimit")]
-public class UpLimitDate : Property<DateTimeOffset>, IConstraintProperty
+public sealed class UpLimitDate : Property<DateTimeOffset>, IConstraintProperty
 {
     public bool? ValidateDate(SchemaContext context, DateNode node)
     {

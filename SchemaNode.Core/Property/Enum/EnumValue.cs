@@ -16,7 +16,7 @@ namespace SchemaNode.Property.Enum;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class EnumValue: Property<bool>, IConstraintProperty
+public sealed class EnumValue : Property<bool>, IConstraintProperty
 {
     public override bool HasValue => true;
 

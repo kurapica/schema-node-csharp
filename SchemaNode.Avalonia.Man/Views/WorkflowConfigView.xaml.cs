@@ -9,7 +9,7 @@ using SchemaNode.Avalonia.Man.ViewModels;
 namespace SchemaNode.Avalonia.Man.Views;
 
 /// <summary>
-/// Workflow configuration view. All canvas interaction is delegated to the ViewModel: dragging
+/// SchemaType configuration view. All canvas interaction is delegated to the ViewModel: dragging
 /// only updates node coordinates, while edge coordinates are redrawn by WorkflowEdgeViewModel when
 /// it observes PropertyChanged on both endpoint nodes.
 /// </summary>
