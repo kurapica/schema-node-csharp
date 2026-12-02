@@ -16,4 +16,4 @@ namespace SchemaNode.Property.String;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class StringValue: Property<bool>, IConstraintProperty;
+public sealed class StringValue : Property<bool>, IConstraintProperty;

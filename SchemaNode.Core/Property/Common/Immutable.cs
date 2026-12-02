@@ -14,7 +14,7 @@ namespace SchemaNode.Property.Common;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Immutable)}")]
 [Meta<Static>(true)]
-public class Immutable : Property<bool>
+public sealed class Immutable : Property<bool>
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)

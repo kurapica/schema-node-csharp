@@ -5,7 +5,7 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// Binding the relation process
 /// </summary>
-public class RelationProcess : Property<Type>
+public sealed class RelationProcess : Property<Type>
 {
     public override void SetValue<TValue>(TValue value)
     {

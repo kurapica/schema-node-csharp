@@ -5,7 +5,7 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// Register Record property value for the enum type
 /// </summary>
-public class Record : Property<Type>
+public sealed class Record : Property<Type>
 {
     public override void SetValue<TValue>(TValue value)
     {

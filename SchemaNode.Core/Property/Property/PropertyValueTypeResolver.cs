@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Property;
 [Meta<Static>(true)]
 [Meta<InVisible>(true)]
 [Meta<ReadOnly>(true)]
-public class PropertyValueTypeResolver : Property<string>;
+public sealed class PropertyValueTypeResolver : Property<string>;

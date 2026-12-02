@@ -35,7 +35,10 @@ internal static class SchemaChatJson
             case IValueAccess access:
                 try
                 {
-                    return ToJsonNode(access.GetValue<object>());
+                    // GetValue<object>() returns the node itself for struct and array nodes, which
+                    // would recurse forever. Ask for a JSON node explicitly, composite nodes convert
+                    // their fields and scalar nodes serialize their value.
+                    return access.TryGetValue(out JsonNode? node) ? node?.DeepClone() : null;
                 }
                 catch
                 {

@@ -8,7 +8,7 @@ using SchemaNode.WPF.Man.ViewModels;
 namespace SchemaNode.WPF.Man.Views;
 
 /// <summary>
-/// Workflow configuration view. KeepAlive=false ensures a new view-level SchemaContext is created on every navigation.
+/// SchemaType configuration view. KeepAlive=false ensures a new view-level SchemaContext is created on every navigation.
 ///
 /// All canvas interaction is delegated to the ViewModel: dragging only updates node coordinates,
 /// while edge coordinates are redrawn automatically by WorkflowEdgeViewModel when it observes

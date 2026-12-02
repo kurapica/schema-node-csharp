@@ -114,7 +114,7 @@ public static class ManSchemaViews
             wrapperFactory: node => new NodeWrapper.FunctionDefinitionWrapper(
                 (DataNode)node, registry, null, SchemaViewRole.Field));
 
-        // Workflow steps are a DAG, not tabular data: the generic table exposes every step field
+        // SchemaType steps are a DAG, not tabular data: the generic table exposes every step field
         // as a column and hides the graph. Project an ordered summary instead and keep editing on
         // the workflow canvas (WorkflowConfigView).
         SchemaViewTemplates.Set(WorkflowStepsTemplate,

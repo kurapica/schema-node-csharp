@@ -11,7 +11,7 @@ namespace SchemaNode.Property.Int;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_INT, SCHEMA_KIND_NODE_INT_DEFINE, SCHEMA_KIND_NODE_INT_USAGE)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_INT}.uplimit")]
-public class UpLimitInt : Property<long>, IConstraintProperty
+public sealed class UpLimitInt : Property<long>, IConstraintProperty
 {
     public bool? ValidateInt(SchemaContext context, IntNode node)
     {

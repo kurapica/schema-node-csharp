@@ -15,4 +15,4 @@ namespace SchemaNode.Property.String;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public class EntrySourceConsumer: Property<Boolean>;
+public sealed class EntrySourceConsumer : Property<Boolean>;

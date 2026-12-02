@@ -5,7 +5,7 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// Declares the data node type used to create the runtime data node for a schema type or a schema field
 /// </summary>
-public class DataNodeType : Property<Type>
+public sealed class DataNodeType : Property<Type>
 {
     /// <inheritdoc/>
     public override void SetValue<TValue>(TValue value)

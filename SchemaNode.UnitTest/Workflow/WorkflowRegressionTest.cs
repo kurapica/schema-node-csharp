@@ -25,7 +25,7 @@ public class WorkflowRegressionTest : AppTestBase
     {
         base.ConfigureServices(services);
 
-        // Workflow definition and step schemas live in SchemaNode.Workflow, which the test host does not scan by default.
+        // SchemaType definition and step schemas live in SchemaNode.SchemaType, which the test host does not scan by default.
         services.AddAppSchemaAssemblies(typeof(BaseWorkflow).Assembly);
     }
 
@@ -50,7 +50,7 @@ public class WorkflowRegressionTest : AppTestBase
         Assert.IsNotNull(workflowType, "The saved workflow should be loaded as a workflow type.");
         Assert.IsNotNull(workflowType.Payload, "The workflow payload type should be resolved from the definition.");
 
-        // The Valid relation of WorkflowCall.Workflow uses this function, which must read the workflow payload type.
+        // The Valid relation of WorkflowCall.SchemaType uses this function, which must read the workflow payload type.
         Assert.IsTrue(await SystemReflectWorkflow.withpayload(Context, schema.FullName, "system.string"),
             "A sub-workflow declaring the same payload type should be accepted.");
         Assert.IsFalse(await SystemReflectWorkflow.withpayload(Context, schema.FullName, "system.int"),

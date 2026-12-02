@@ -34,7 +34,7 @@ public sealed class WorkflowStepSummary
     /// <summary>Step name (primary key referenced by <c>previous</c>).</summary>
     public string Name { get; }
 
-    /// <summary>Workflow node type of the step.</summary>
+    /// <summary>SchemaType node type of the step.</summary>
     public string Type { get; }
 
     /// <summary>Names of the predecessor steps.</summary>

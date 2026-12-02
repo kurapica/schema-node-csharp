@@ -17,7 +17,7 @@ namespace SchemaNode.Property.Common;
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.valid")]
 [Meta<Stackable>(true)]
 [Meta<PropertyValueType>($"{NS_SYSTEM_SCHEMA_FUNC_CALL}<{NS_SYSTEM_SCHEMA_FUNC}.valid>")]
-public class Valid : FuncCallProperty, IConstraintProperty
+public sealed class Valid : FuncCallProperty, IConstraintProperty
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using SchemaNode.AI.Utility;
 using SchemaNode.Context;
@@ -7,37 +5,52 @@ using SchemaNode.Enum.Workflow;
 using SchemaNode.Property.Common;
 using SchemaNode.Runtime;
 using SchemaNode.Workflow;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace SchemaNode.AI.Tool;
 
-/// <summary>The model-facing description of one workflow tool.</summary>
-internal sealed record WorkflowToolDescriptor(
+/// <summary>The model-facing description of one function tool.</summary>
+internal sealed record SchemaToolDescriptor(
     string Name,
     string Workflow,
     IReadOnlyList<FunctionNodeArgument> Args);
 
 /// <summary>
-/// Exposes a workflow type as an <see cref="AIFunction"/>. The runtime does not care whether the
-/// workflow contains one call node or many steps; it only waits for the terminal log and reads the
-/// workflow payload as the tool result.
+/// Exposes a function type as an <see cref="AIFunction"/>. The runtime does not care whether the
+/// function contains one call node or many steps; it only waits for the terminal log and reads the
+/// function payload as the tool result.
 /// </summary>
-internal sealed class WorkflowTool : AIFunction
+internal sealed class SchemaTool : AIFunction
 {
     private readonly SchemaContext _context;
-    private readonly WorkflowType _workflow;
+    private readonly WorkflowType? _workflow;
+    private readonly FunctionType? _function;
     private readonly JsonElement _schema;
     private readonly Action<WorkflowLog>? _onLog;
 
-    public WorkflowTool(SchemaContext context, WorkflowType workflow, string name, Action<WorkflowLog>? onLog = null)
+    public SchemaTool(SchemaContext context, WorkflowType workflow, string name, Action<WorkflowLog>? onLog = null)
     {
         _context = context;
         _workflow = workflow;
         _onLog = onLog;
         Name = name;
-        Workflow = workflow.Name;
-        Description = workflow.GetProperty<Display>()?.Value?.ToString(context) ?? $"Executes the SchemaNode workflow '{workflow.Name}' and returns its payload as JSON.";
+        SchemaType = workflow.Name;
+        Description = workflow.GetProperty<Display>()?.Value?.ToString(context) ?? $"Executes the SchemaNode function '{workflow.Name}' and returns its payload as JSON.";
         _schema = BuildSchema(workflow.Args);
-        Descriptor = new WorkflowToolDescriptor(Name, Workflow, workflow.Args);
+        Descriptor = new SchemaToolDescriptor(Name, SchemaType, workflow.Args);
+    }
+
+    public SchemaTool(SchemaContext context, FunctionType function, string name, Action<WorkflowLog>? onLog = null)
+    {
+        _context = context;
+        _function = function;
+        _onLog = onLog;
+        Name = name;
+        SchemaType = function.Name;
+        Description = function.GetProperty<Display>()?.Value?.ToString(context) ?? $"Executes the SchemaNode function '{function.Name}' and returns its payload as JSON.";
+        _schema = BuildSchema(function.Args);
+        Descriptor = new SchemaToolDescriptor(Name, SchemaType, function.Args);
     }
 
     /// <inheritdoc />
@@ -49,37 +62,71 @@ internal sealed class WorkflowTool : AIFunction
     /// <inheritdoc />
     public override JsonElement JsonSchema => _schema;
 
-    /// <summary>The workflow type name.</summary>
-    public string Workflow { get; }
+    /// <summary>The function type name.</summary>
+    public string SchemaType { get; }
 
     /// <summary>The descriptor used to describe the tool in the dynamic prompt.</summary>
-    public WorkflowToolDescriptor Descriptor { get; }
+    public SchemaToolDescriptor Descriptor { get; }
 
     /// <inheritdoc />
     protected override async ValueTask<object?> InvokeCoreAsync(
         AIFunctionArguments arguments,
         CancellationToken cancellationToken)
     {
-        object?[] values = new object?[_workflow.Args.Length];
-        for (int index = 0; index < _workflow.Args.Length; index++)
+        if (_workflow != null)
         {
-            FunctionNodeArgument argument = _workflow.Args[index];
-            values[index] = arguments.TryGetValue(argument.Name, out object? value) && value is not null
-                ? Convert(value)
-                : argument.Default;
+            object?[] values = new object?[_workflow.Args.Length];
+            for (int index = 0; index < _workflow.Args.Length; index++)
+            {
+                FunctionNodeArgument argument = _workflow.Args[index];
+                values[index] = arguments.TryGetValue(argument.Name, out object? value) && value is not null
+                    ? Convert(value)
+                    : argument.Default;
+            }
+
+            WorkflowExecutionResult result = await WorkflowExecutor
+                .RunAsync(_context, _workflow, values, _onLog, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!string.IsNullOrWhiteSpace(result.Error))
+            {
+                JsonObject error = new() { ["error"] = result.Error };
+                return error.ToJsonString(SchemaChatJson.Options);
+            }
+
+            return result.Payload?.ToJsonString(SchemaChatJson.Options) ?? "null";
         }
-
-        WorkflowExecutionResult result = await WorkflowExecutor
-            .RunAsync(_context, _workflow, values, _onLog, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!string.IsNullOrWhiteSpace(result.Error))
+        else if (_function != null)
         {
-            JsonObject error = new() { ["error"] = result.Error };
-            return error.ToJsonString(SchemaChatJson.Options);
-        }
+            // A variadic argument is declared as one array, while the core call expects the values
+            // as trailing arguments, so the array is flattened into separate arguments here.
+            List<object?> values = [];
+            foreach (FunctionNodeArgument argument in _function.Args)
+            {
+                object? value = arguments.TryGetValue(argument.Name, out object? raw) && raw is not null
+                    ? raw
+                    : argument.Default;
 
-        return result.Payload?.ToJsonString(SchemaChatJson.Options) ?? "null";
+                if (argument.Variadic == true && TryExpandVariadic(value, out List<object?> items))
+                    values.AddRange(items);
+                else
+                    values.Add(Convert(value));
+            }
+
+            try
+            {
+                object? result = await _function
+                    .CallAsync<object?>(_context, values.ToArray(), token: cancellationToken)
+                    .ConfigureAwait(false);
+                return (result != null ? SchemaChatJson.ToJsonNode(result)?.ToJsonString(SchemaChatJson.Options) : null) ?? "null";
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                JsonObject error = new() { ["error"] = ex.Message };
+                return error.ToJsonString(SchemaChatJson.Options);
+            }
+        }
+        return "null";
     }
 
     private static JsonElement BuildSchema(IReadOnlyList<FunctionNodeArgument> args)
@@ -142,7 +189,33 @@ internal sealed class WorkflowTool : AIFunction
         return "string";
     }
 
-    private static object? Convert(object value)
+    /// <summary>
+    /// Flattens a variadic argument value into the trailing call arguments.
+    /// </summary>
+    private static bool TryExpandVariadic(object? value, out List<object?> items)
+    {
+        switch (value)
+        {
+            case JsonElement { ValueKind: JsonValueKind.Array } element:
+                items = element.EnumerateArray().Select(static item => Convert(item)).ToList();
+                return true;
+            case JsonArray array:
+                items = array.Select(static item => (object?)item).ToList();
+                return true;
+            case null:
+            case string:
+            case JsonObject:
+                break;
+            case System.Collections.IEnumerable enumerable:
+                items = enumerable.Cast<object?>().Select(static item => Convert(item)).ToList();
+                return true;
+        }
+
+        items = [];
+        return false;
+    }
+
+    private static object? Convert(object? value)
     {
         if (value is JsonElement element)
         {
@@ -161,10 +234,10 @@ internal sealed class WorkflowTool : AIFunction
     }
 }
 
-/// <summary>The outcome of one workflow tool execution.</summary>
+/// <summary>The outcome of one function tool execution.</summary>
 internal sealed record WorkflowExecutionResult(JsonNode? Payload, string? Error, WorkflowStatus Status);
 
-/// <summary>Starts a workflow and waits for the terminal log to read its payload.</summary>
+/// <summary>Starts a function and waits for the terminal log to read its payload.</summary>
 internal static class WorkflowExecutor
 {
     public static async Task<WorkflowExecutionResult> RunAsync(
@@ -182,7 +255,7 @@ internal static class WorkflowExecutor
             {
                 onLog?.Invoke(log);
 
-                // The engine emits a single context level log (Step == null) when the workflow ends.
+                // The engine emits a single context level log (Step == null) when the function ends.
                 if (log.Step is not null) continue;
 
                 JsonNode? payload = SchemaChatJson.ToJsonNode(log.Payload);
@@ -208,6 +281,6 @@ internal static class WorkflowExecutor
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return new WorkflowExecutionResult(null, $"The workflow '{workflow.Name}' ended without a terminal log.", WorkflowStatus.Error);
+        return new WorkflowExecutionResult(null, $"The function '{workflow.Name}' ended without a terminal log.", WorkflowStatus.Error);
     }
 }

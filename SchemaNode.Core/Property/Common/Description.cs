@@ -9,4 +9,4 @@ namespace SchemaNode.Property.Common;
 /// </summary>
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Description)}")]
-public class Description : Display;
+public sealed class Description : Display;

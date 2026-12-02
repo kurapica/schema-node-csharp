@@ -14,4 +14,4 @@ namespace SchemaNode.Property.Struct;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRUCT}.{nameof(Unpack)}")]
 [Relation<Visible, Relation.Call>(nameof(Unpack), NS_SYSTEM_SCHEMA_REFLECT_IS_NODE_KIND, $"@{nameof(StructFieldSchema.Type)}", false, NODE_KIND_OBJECT, NODE_KIND_STRUCT)]
-public class Unpack : Property<bool>;
+public sealed class Unpack : Property<bool>;

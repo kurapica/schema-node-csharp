@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Date;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class DateValue: Property<bool>, IConstraintProperty;
+public sealed class DateValue : Property<bool>, IConstraintProperty;

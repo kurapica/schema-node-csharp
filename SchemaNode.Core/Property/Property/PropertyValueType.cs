@@ -5,7 +5,7 @@ namespace SchemaNode.Property.Property;
 /// <summary>
 /// The value type of the property
 /// </summary>
-public class PropertyValueType: Property<string>
+public sealed class PropertyValueType : Property<string>
 {
     /// <inheritdoc/>
     public override void SetValue<TValue>(TValue value)

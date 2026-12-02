@@ -14,7 +14,7 @@ using SchemaNode.Avalonia.View.Localization;
 namespace SchemaNode.Avalonia.Man.ViewModels;
 
 /// <summary>
-/// Workflow list of one app, opened from the app row's "Workflows" action (only for apps with Fields).
+/// SchemaType list of one app, opened from the app row's "Workflows" action (only for apps with Fields).
 ///
 /// Mirror of the workflow drawer in <c>appSchema.vue</c>: view / edit / activate-toggle / delete.
 /// The app identity is a Prism navigation parameter; the selected workflow travels to the

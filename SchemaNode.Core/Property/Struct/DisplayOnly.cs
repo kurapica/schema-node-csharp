@@ -14,7 +14,7 @@ namespace SchemaNode.Property.Struct;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRUCT}.{nameof(DisplayOnly)}")]
 [Meta<Static>(true)]
-public class DisplayOnly: Property<bool>
+public sealed class DisplayOnly : Property<bool>
 {
     /// <inheritdoc/>
     public override void Effect(IValueAccess target)

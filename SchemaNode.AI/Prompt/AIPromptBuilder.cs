@@ -108,7 +108,7 @@ internal static class AIPromptBuilder
     /// </summary>
     public static string BuildDynamicPrompt(
         AIChatRuntimeRequest request,
-        IReadOnlyList<WorkflowTool> tools,
+        IReadOnlyList<SchemaTool> tools,
         SchemaChatOptions options)
     {
         StringBuilder builder = new();
@@ -122,10 +122,10 @@ internal static class AIPromptBuilder
         }
         else
         {
-            builder.AppendLine("Available tools. Every tool executes a workflow; use only the tools listed here:");
-            foreach (WorkflowTool tool in tools)
+            builder.AppendLine("Available tools. use only the tools listed here:");
+            foreach (SchemaTool tool in tools)
             {
-                builder.Append("- ").Append(tool.Name).Append(" (workflow: ").Append(tool.Workflow).Append(')');
+                builder.Append("- ").Append(tool.Name).Append(" (").Append(tool.SchemaType).Append(')');
                 if (tool.Descriptor.Args.Count == 0)
                 {
                     builder.AppendLine(": no arguments");

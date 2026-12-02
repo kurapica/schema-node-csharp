@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Int;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class IntValue: Property<bool>, IConstraintProperty;
+public sealed class IntValue : Property<bool>, IConstraintProperty;

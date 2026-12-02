@@ -3,7 +3,7 @@ namespace SchemaNode.Property.Core;
 /// <summary>
 /// The runtime type for node schema
 /// </summary>
-public class NodeType : Property<Type>
+public sealed class NodeType : Property<Type>
 {
     public override void SetValue<TValue>(TValue value)
     {

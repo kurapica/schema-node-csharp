@@ -18,7 +18,7 @@ public static class Locale
     // locale code → (schema key → translated text); replaced atomically (copy-on-write) so
     // concurrent schema loads never observe a half-merged dictionary
     private static IReadOnlyDictionary<string, Dictionary<string, string>> _locales =
-        new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether any locale data has been loaded
@@ -38,7 +38,7 @@ public static class Locale
     {
         // locale code → (schema key → translated text). Later merges overwrite earlier ones,
         // so directory files take precedence over embedded built-ins.
-        var loaded = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        var loaded = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
 
         // 1. Built-in locale files embedded in the given assemblies
         if (assemblies is not null)
@@ -90,7 +90,7 @@ public static class Locale
         foreach (KeyValuePair<string, Dictionary<string, string>> pair in loaded)
         {
             if (!next.TryGetValue(pair.Key, out Dictionary<string, string>? target))
-                next[pair.Key] = target = new Dictionary<string, string>(StringComparer.Ordinal);
+                next[pair.Key] = target = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, string> entry in pair.Value)
                 target[entry.Key] = entry.Value;
         }
@@ -101,9 +101,9 @@ public static class Locale
     private static Dictionary<string, Dictionary<string, string>> Clone(
         IReadOnlyDictionary<string, Dictionary<string, string>> source)
     {
-        var copy = new Dictionary<string, Dictionary<string, string>>(source.Count, StringComparer.Ordinal);
+        var copy = new Dictionary<string, Dictionary<string, string>>(source.Count, StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, Dictionary<string, string>> pair in source)
-            copy[pair.Key] = new Dictionary<string, string>(pair.Value, StringComparer.Ordinal);
+            copy[pair.Key] = new Dictionary<string, string>(pair.Value, StringComparer.OrdinalIgnoreCase);
         return copy;
     }
 
@@ -155,7 +155,7 @@ public static class Locale
         Dictionary<string, string>? dict = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
         if (dict is null || dict.Count == 0) return;
         if (!loaded.TryGetValue(locale, out Dictionary<string, string>? target))
-            loaded[locale] = target = new Dictionary<string, string>(StringComparer.Ordinal);
+            loaded[locale] = target = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, string> pair in dict)
             target[pair.Key] = pair.Value;
     }
@@ -181,7 +181,7 @@ public static class Locale
                 Dictionary<string, string>? dict = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadToEnd());
                 if (dict is null || dict.Count == 0) continue;
                 if (!next.TryGetValue(locale, out Dictionary<string, string>? target))
-                    next[locale] = target = new Dictionary<string, string>(StringComparer.Ordinal);
+                    next[locale] = target = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, string> pair in dict)
                     if (!target.ContainsKey(pair.Key)) target[pair.Key] = pair.Value;
             }
@@ -205,6 +205,11 @@ public static class Locale
             return value;
         return null;
     }
+
+    /// <summary>
+    /// Whether a translated string existed for the given key
+    /// </summary>
+    public static bool Exist(string key) => _locales.Values.Any(dict => dict.ContainsKey(key));
 
     /// <summary>
     /// Gets the list of available locale codes loaded from JSON files, e.g. "enUS", "zhCN".

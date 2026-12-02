@@ -13,7 +13,7 @@ public class AIChatToolWorkflowsTest
     public void ResolveToolWorkflows_MergesPublicAndRequestedUniquely()
     {
         string?[] publicWorkflows = ["system.workflow.query", " system.workflow.save ", ""];
-        string?[] requestedWorkflows = ["System.Workflow.Query", "user.workflow.extra", null];
+        string?[] requestedWorkflows = ["System.SchemaType.Query", "user.workflow.extra", null];
 
         IReadOnlyList<string> result = AIChatRuntime.ResolveToolWorkflows(
             publicWorkflows,
@@ -29,7 +29,7 @@ public class AIChatToolWorkflowsTest
     public void ResolveToolWorkflows_ExcludesTheHostingWorkflow()
     {
         string?[] publicWorkflows = ["system.workflow.query", "system.workflow.aigenerate"];
-        string?[] requestedWorkflows = ["System.Workflow.AIGenerate", "user.workflow.extra"];
+        string?[] requestedWorkflows = ["System.SchemaType.AIGenerate", "user.workflow.extra"];
 
         IReadOnlyList<string> result = AIChatRuntime.ResolveToolWorkflows(
             publicWorkflows,

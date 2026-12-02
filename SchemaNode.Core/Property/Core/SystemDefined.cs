@@ -13,4 +13,4 @@ namespace SchemaNode.Property.Core;
 [Meta<InVisible>(true)]
 [Meta<NoInherit>(true)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_CORE}.{nameof(SystemDefined)}")]
-public class SystemDefined: Property<bool>;
+public sealed class SystemDefined : Property<bool>;

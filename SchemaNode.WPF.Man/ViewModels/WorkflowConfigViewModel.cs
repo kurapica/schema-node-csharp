@@ -26,7 +26,7 @@ using StructType = SchemaNode.Runtime.StructType;
 namespace SchemaNode.WPF.Man.ViewModels;
 
 /// <summary>
-/// Workflow definition editor (screen scope).
+/// SchemaType definition editor (screen scope).
 ///
 /// The workflow graph belongs to a workflow type, not to an app: the definition is stored on
 /// the schema node as the <c>workflow</c> property. The data model is:
@@ -127,7 +127,7 @@ public class WorkflowConfigViewModel : BindableBase, INavigationAware, IDestruct
     /// </summary>
     public bool ShowEmptyState => IsEditable && Nodes.Count == 0;
 
-    /// <summary>Workflow definition name. The latest schema no longer stores a name on the workflow payload, so the type name is used.</summary>
+    /// <summary>SchemaType definition name. The latest schema no longer stores a name on the workflow payload, so the type name is used.</summary>
     public string WorkflowName => _definitionName;
 
     /// <summary>Canvas node collection</summary>

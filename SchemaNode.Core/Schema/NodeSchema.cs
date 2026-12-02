@@ -26,10 +26,11 @@ namespace SchemaNode.Schema;
 /// <summary>
 /// The schema container node, which can contain other nodes, such as scalar, struct, enum, array, etc.
 /// </summary>
+[Meta<EntryMeta>(typeof(NodeSchema))]
 [Meta<SchemaKind>(SCHEMA_KIND_NODE, SCHEMA_KIND_ORDER_NODE)]
+[Meta<Append>(typeof(Display), typeof(Description))]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_NODE}.schema")]
 [Meta<Attach>(SCHEMA_KIND_NODE)]
-[Meta<Append>(typeof(Display))]
 public sealed class NodeSchema: PropertyOwner, IErrorProvider
 {
     /// <summary>
@@ -145,6 +146,13 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
             Type = type
         };
         nodeSchema.SetProperty<Display, LocaleString>(display ?? type?.GetSummaryFromXmlDoc() ?? name);
+
+        // Description from Locale File
+        string key = ($"{name}.{nameof(Description)}").ToLowerInvariant();
+        if (Locale.Exist(key))
+            nodeSchema.SetProperty<Description, LocaleString>(key);
+
+        // Install properties from type
         if (type is not null)
             foreach (IProperty prop in type.GetMetaPropertiesForSchema<IProperty>(runtime, SCHEMA_KIND_NODE))
                 nodeSchema.SetProperty(prop);

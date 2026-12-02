@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Decimal;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class DecimalValue: Property<bool>, IConstraintProperty;
+public sealed class DecimalValue : Property<bool>, IConstraintProperty;

@@ -11,7 +11,7 @@ namespace SchemaNode.Property.String;
 [Meta<ForSchema>(SCHEMA_KIND_NODE_STRING, SCHEMA_KIND_NODE_STRING_DEFINE, SCHEMA_KIND_NODE_STRING_USAGE)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_STRING}.lowlimit")]
-public class LowLimitString : Property<long>, IConstraintProperty
+public sealed class LowLimitString : Property<long>, IConstraintProperty
 {
     public bool? ValidateString(SchemaContext context, StringNode node)
     {

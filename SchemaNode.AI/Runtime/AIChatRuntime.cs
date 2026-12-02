@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Eventing.Reader;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -11,16 +12,17 @@ using SchemaNode.AI.Tool;
 using SchemaNode.AI.Utility;
 using SchemaNode.Context;
 using SchemaNode.Enum.Workflow;
+using SchemaNode.Property.Core;
 using SchemaNode.Runtime;
 using SchemaNode.Workflow;
 
 namespace SchemaNode.AI.Runtime;
 
 /// <summary>
-/// The unified AI chat runtime. Both the chat assistant and the AI workflow node build a
+/// The unified AI chat runtime. Both the chat assistant and the AI schemaType node build a
 /// three-part context (public prompt, dynamic prompt and structured data) and let this runtime own
 /// the model/tool loop. Tools are always workflows; the runtime never distinguishes a plain
-/// function from a full workflow.
+/// function from a full schemaType.
 /// </summary>
 public sealed class AIChatRuntime
 {
@@ -54,7 +56,7 @@ public sealed class AIChatRuntime
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
-        List<WorkflowTool> tools = await CreateToolsAsync(context, request.ToolWorkflows, null, cancellationToken).ConfigureAwait(false);
+        List<SchemaTool> tools = await CreateToolsAsync(context, request.ToolWorkflows, null, cancellationToken).ConfigureAwait(false);
         List<ChatMessage> messages = await BuildMessagesAsync(context, request, tools, cancellationToken).ConfigureAwait(false);
         ChatOptions chatOptions = BuildChatOptions(request, tools);
         ToolCollector collector = new();
@@ -107,12 +109,12 @@ public sealed class AIChatRuntime
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(request);
 
-        // Updates are produced by the model stream in the background so workflow logs emitted while
+        // Updates are produced by the model stream in the background so schemaType logs emitted while
         // a tool runs reach the caller immediately instead of waiting for the next model chunk.
         Channel<AIChatRuntimeUpdate> updates = Channel.CreateUnbounded<AIChatRuntimeUpdate>(
             new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
-        List<WorkflowTool> tools;
+        List<SchemaTool> tools;
         List<ChatMessage> messages;
         AIChatRuntimeResult? prepareFailure = null;
         try
@@ -215,7 +217,7 @@ public sealed class AIChatRuntime
     private async Task<List<ChatMessage>> BuildMessagesAsync(
         SchemaContext context,
         AIChatRuntimeRequest request,
-        IReadOnlyList<WorkflowTool> tools,
+        IReadOnlyList<SchemaTool> tools,
         CancellationToken cancellationToken)
     {
         _publicPrompt ??= await AIPromptBuilder.BuildPublicPromptAsync(context, _options, cancellationToken)
@@ -249,15 +251,15 @@ public sealed class AIChatRuntime
         return messages;
     }
 
-    private async Task<List<WorkflowTool>> CreateToolsAsync(
+    private async Task<List<SchemaTool>> CreateToolsAsync(
         SchemaContext context,
         IReadOnlyList<string> workflowNames,
         ChannelWriter<AIChatRuntimeUpdate>? updates,
         CancellationToken cancellationToken)
     {
-        List<WorkflowTool> tools = [];
+        List<SchemaTool> tools = [];
 
-        // The public tools apply to every conversation; a workflow context also hides the workflow
+        // The public tools apply to every conversation; a schemaType context also hides the schemaType
         // that hosts the current call, so an AI node can never invoke itself as a tool.
         string? hostingWorkflow = (context as WorkflowContext)?.WorkflowType?.Name;
         IReadOnlyList<string> names = ResolveToolWorkflows(_options.ToolWorkflows, workflowNames, hostingWorkflow);
@@ -266,35 +268,60 @@ public sealed class AIChatRuntime
         HashSet<string> usedNames = new(StringComparer.OrdinalIgnoreCase);
         foreach (string workflowName in names)
         {
-            WorkflowType? workflow;
+            SchemaNode.Runtime.NodeType? nodeType;
             try
             {
-                workflow = await context.GetNodeTypeAsync<WorkflowType>(workflowName).ConfigureAwait(false);
+                nodeType = await context.GetNodeTypeAsync(workflowName).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "[AI] The workflow tool '{Workflow}' could not be resolved.", workflowName);
+                _logger.LogWarning(ex, "[AI] The schemaType tool '{SchemaType}' could not be resolved.", workflowName);
                 continue;
             }
 
-            if (workflow is null)
+            if (nodeType is null || nodeType is not FunctionType && nodeType is not WorkflowType)
             {
-                _logger.LogWarning("[AI] The workflow tool '{Workflow}' does not exist.", workflowName);
+                _logger.LogWarning("[AI] The schemaType tool '{SchemaType}' does not exist.", workflowName);
                 continue;
             }
 
-            string toolName = UniqueToolName(workflow.Name, usedNames);
+            // A generic template cannot be called until its type arguments are supplied, and a
+            // function that failed to load cannot run; neither can back a model tool.
+            if (nodeType is FunctionType functionType)
+            {
+                if (functionType.IsGeneric)
+                {
+                    _logger.LogWarning(
+                        "[AI] The schemaType tool '{SchemaType}' is a generic template; instantiate it in the configuration.",
+                        workflowName);
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(functionType.Error))
+                {
+                    _logger.LogWarning(
+                        "[AI] The schemaType tool '{SchemaType}' is invalid: {Error}",
+                        workflowName,
+                        functionType.Error);
+                    continue;
+                }
+            }
+
+            string toolName = UniqueToolName(nodeType.Name, usedNames);
             Action<WorkflowLog>? logSink = updates is null
                 ? null
                 : log => updates.TryWrite(new AIChatRuntimeWorkflowLog(
                     toolName,
-                    workflow.Name,
+                    nodeType.Name,
                     log.ID,
                     GetStepName(log),
                     log.Status,
                     log.Message,
                     SchemaChatJson.ToJsonNode(log.Payload)));
-            tools.Add(new WorkflowTool(context, workflow, toolName, logSink));
+            if (nodeType is FunctionType funcType)                
+                tools.Add(new SchemaTool(context, funcType, toolName, logSink));
+            else if(nodeType is WorkflowType workflowType)
+                tools.Add(new SchemaTool(context, workflowType, toolName, logSink));
         }
 
         return tools;
@@ -302,7 +329,7 @@ public sealed class AIChatRuntime
 
     /// <summary>
     /// Merges the public tool workflows with the ones requested by a single conversation, removes
-    /// duplicates (case insensitive) and drops the workflow that hosts the current call. Order is
+    /// duplicates (case insensitive) and drops the schemaType that hosts the current call. Order is
     /// preserved: public workflows first, then the conversation specific ones.
     /// </summary>
     internal static IReadOnlyList<string> ResolveToolWorkflows(
@@ -347,8 +374,8 @@ public sealed class AIChatRuntime
             {
                 string name = invocation.CallContent.Name;
                 collector.Calls.Enqueue(name);
-                string? workflow = (invocation.Function as WorkflowTool)?.Workflow;
-                updates?.TryWrite(new AIChatRuntimeToolStarted(name, workflow));
+                string? schemaType = (invocation.Function as SchemaTool)?.SchemaType;
+                updates?.TryWrite(new AIChatRuntimeToolStarted(name, schemaType));
 
                 try
                 {
@@ -382,7 +409,7 @@ public sealed class AIChatRuntime
         return client;
     }
 
-    private ChatOptions BuildChatOptions(AIChatRuntimeRequest request, IReadOnlyList<WorkflowTool> tools)
+    private ChatOptions BuildChatOptions(AIChatRuntimeRequest request, IReadOnlyList<SchemaTool> tools)
     {
         ChatOptions options = new()
         {
@@ -418,7 +445,7 @@ public sealed class AIChatRuntime
         => request.TimeoutSeconds ?? _options.RequestTimeoutSeconds;
 
     /// <summary>
-    /// Builds the dotted step name for a log, including the steps of nested workflow calls
+    /// Builds the dotted step name for a log, including the steps of nested schemaType calls
     /// (for example <c>outer.inner</c>).
     /// </summary>
     private static string? GetStepName(WorkflowLog log)
@@ -440,12 +467,12 @@ public sealed class AIChatRuntime
     }
 }
 
-/// <summary>Sanitizes a workflow name into a model tool name.</summary>
+/// <summary>Sanitizes a schemaType name into a model tool name.</summary>
 internal static class ToolName
 {
     public static string From(string name)
     {
-        string source = string.IsNullOrWhiteSpace(name) ? "workflow" : name.Trim();
+        string source = string.IsNullOrWhiteSpace(name) ? "schemaType" : name.Trim();
         char[] chars = new char[Math.Min(source.Length, 64)];
         for (int index = 0; index < chars.Length; index++)
         {
@@ -454,7 +481,7 @@ internal static class ToolName
         }
 
         string result = new string(chars).Trim('_');
-        if (result.Length == 0) result = "workflow";
+        if (result.Length == 0) result = "schemaType";
         if (char.IsDigit(result[0])) result = "wf_" + result[..Math.Min(result.Length, 61)];
         return result;
     }
@@ -468,7 +495,7 @@ internal static class ToolName
 public sealed record AIChatDataBlock(string Name, JsonNode? Value);
 
 /// <summary>
-/// The runtime request shared by the chat assistant and the AI workflow node.
+/// The runtime request shared by the chat assistant and the AI schemaType node.
 /// </summary>
 public sealed class AIChatRuntimeRequest
 {
@@ -484,7 +511,7 @@ public sealed class AIChatRuntimeRequest
     /// <summary>Previous conversation turns.</summary>
     public IReadOnlyList<AIChatTurn> History { get; init; } = [];
 
-    /// <summary>Workflow type names exposed to the model as tools.</summary>
+    /// <summary>SchemaType type names exposed to the model as tools.</summary>
     public IReadOnlyList<string> ToolWorkflows { get; init; } = [];
 
     /// <summary>Whether the model must answer with one JSON value.</summary>
@@ -509,7 +536,7 @@ public sealed class AIChatRuntimeResult
     /// <summary>The assistant text. Empty when the model produced no text.</summary>
     public string Text { get; init; } = string.Empty;
 
-    /// <summary>The tool (workflow) names invoked in order.</summary>
+    /// <summary>The tool (schemaType) names invoked in order.</summary>
     public string[] ToolCalls { get; init; } = [];
 
     /// <summary>The tool invocation errors observed during the turn.</summary>
@@ -528,15 +555,15 @@ public abstract record AIChatRuntimeUpdate;
 /// <summary>A chunk of assistant text.</summary>
 public sealed record AIChatRuntimeDelta(string Text) : AIChatRuntimeUpdate;
 
-/// <summary>A workflow tool started.</summary>
+/// <summary>A schemaType tool started.</summary>
 public sealed record AIChatRuntimeToolStarted(string Tool, string? Workflow) : AIChatRuntimeUpdate;
 
-/// <summary>A workflow tool completed and produced its payload.</summary>
+/// <summary>A schemaType tool completed and produced its payload.</summary>
 public sealed record AIChatRuntimeToolCompleted(string Tool, JsonNode? Output, string? Error) : AIChatRuntimeUpdate;
 
 /// <summary>
-/// One log emitted by a workflow tool while it runs. <paramref name="Step"/> is null for the
-/// workflow level log and dotted for nested calls.
+/// One log emitted by a schemaType tool while it runs. <paramref name="Step"/> is null for the
+/// schemaType level log and dotted for nested calls.
 /// </summary>
 public sealed record AIChatRuntimeWorkflowLog(
     string Tool,

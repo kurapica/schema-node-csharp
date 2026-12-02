@@ -21,7 +21,7 @@ using static SchemaNode.Utility.AppConstant;
 namespace SchemaNode.WPF.Man.ViewModels;
 
 /// <summary>
-/// Workflow reference screen (view / edit / new) for one app workflow.
+/// SchemaType reference screen (view / edit / new) for one app workflow.
 ///
 /// Like <see cref="AppFieldDefinitionViewModel"/>, the app workflow no longer owns the workflow
 /// graph: it only references an existing workflow type through the <c>type</c> field and keeps
@@ -75,7 +75,7 @@ public class AppWorkflowDefinitionViewModel : BindableBase, INavigationAware, ID
     /// <summary>Full name of the owning app.</summary>
     public string AppName => _app;
 
-    /// <summary>Workflow reference name (empty while creating a new one).</summary>
+    /// <summary>SchemaType reference name (empty while creating a new one).</summary>
     public string WorkflowName => _workflowName;
 
     /// <summary>Current document mode (view / edit / new).</summary>

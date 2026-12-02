@@ -3,4 +3,4 @@
 /// <summary>
 /// The name property
 /// </summary>
-public class Name : Property<string>;
+public sealed class Name : Property<string>;

@@ -16,4 +16,4 @@ namespace SchemaNode.Property.Bool;
 [Meta<Default>(true)]
 [Meta<InVisible>(true)] // root only
 [Meta<Static>(true)]
-public class BoolValue: Property<bool>, IConstraintProperty;
+public sealed class BoolValue: Property<bool>, IConstraintProperty;

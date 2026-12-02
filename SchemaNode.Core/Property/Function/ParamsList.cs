@@ -13,4 +13,4 @@ namespace SchemaNode.Property.Function;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_FUNC}.{nameof(ParamsList)}")]
 [Meta<PropertyValueType>($"{NS_SYSTEM_LIST}<{NS_SYSTEM_ENTRY}<{NS_SYSTEM_SCHEMA_NODE}.valuetype>>")]
-public class ParamsList: Property<Entry<string>>;
+public sealed class ParamsList : Property<Entry<string>>;

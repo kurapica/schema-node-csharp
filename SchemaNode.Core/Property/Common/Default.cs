@@ -16,7 +16,7 @@ namespace SchemaNode.Property.Common;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROP_COMMON}.{nameof(Default)}")]
 [Relation<OverrideType, Call>(nameof(Default), $"{NS_SYSTEM_SCHEMA_REFLECT_ARRAY}.{nameof(SchemaNode.Function.Reflect.Array.getarrayelement)}", TYPE_PROVIDER)]
-public class Default: Property<object>
+public sealed class Default : Property<object>
 {
     /// <summary>
     /// The previous value, used to track whether the target value was set by the default
