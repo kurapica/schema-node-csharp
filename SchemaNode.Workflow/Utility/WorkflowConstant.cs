@@ -55,6 +55,12 @@ public static class WorkflowConstant
 
     #endregion
 
+    #region Access
+
+    public const string NODE_PAYLOAD = "payload";
+
+    #endregion
+
     #region Topic
 
     public const char TOPIC_SEP = '/';

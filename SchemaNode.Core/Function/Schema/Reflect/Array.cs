@@ -188,4 +188,21 @@ public static class Array
         }
         return false;
     }
+
+    /// <summary>
+    /// Check if the type is array and its element is assignable to other value types
+    /// </summary>
+    public static async Task<bool> iselementsassignableto(SchemaContext context, [Meta<SchemaType>(typeof(ValueType))] string type, [Meta<SchemaType>(typeof(ValueType))] params string[] targets)
+    {
+        var typeNode = string.IsNullOrWhiteSpace(type) ? null : await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false);
+        if (typeNode is not Runtime.ArrayType arr) return false;
+        typeNode = arr.Element;
+        if (typeNode is null) return false;
+        foreach (var target in targets)
+        {
+            var targetNode = string.IsNullOrWhiteSpace(target) ? null : await context.GetNodeTypeAsync<Runtime.ValueType>(target).ConfigureAwait(false);
+            if (targetNode != null && typeNode.IsAssignableTo(targetNode)) return true;
+        }
+        return false;
+    }
 }

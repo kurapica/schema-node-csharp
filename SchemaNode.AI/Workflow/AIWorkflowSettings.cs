@@ -32,14 +32,8 @@ public sealed class AIWorkflowSettings
     public string? SystemPrompt { get; set; }
 
     /// <summary>
-    /// Optional task instruction appended to the prompt sources.
-    /// </summary>
-    [Meta<SchemaType>(typeof(SchemaNode.Scalar.Prompt))]
-    public string? Instruction { get; set; }
-
-    /// <summary>
-    /// The ordered prompt sources. Each source can be literal text, the node's bound context
-    /// object, or the payload of an upstream workflow node.
+    /// The ordered prompt sources. Each source can be literal text or the payload of an upstream
+    /// workflow node. Put the task description in a text source placed last.
     /// </summary>
     public AIWorkflowPromptSource[]? Prompts { get; set; }
 
@@ -70,8 +64,8 @@ public sealed class AIWorkflowSession
 }
 
 /// <summary>
-/// One prompt source. Literal text becomes a labeled block in the instruction; context and
-/// payload sources become structured data blocks.
+/// One prompt source. Literal text becomes a labeled block in the instruction; payload sources
+/// become structured data blocks.
 /// </summary>
 [Meta<SchemaType>("system.workflow.ai.prompt")]
 public sealed class AIWorkflowPromptSource

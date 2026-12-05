@@ -10,8 +10,6 @@ using SchemaNode.Schema;
 using SchemaNode.Workflow;
 using static SchemaNode.Utility.WorkflowConstant;
 using static SchemaNode.AI.Utility.Constant;
-using static SchemaNode.Utility.Constant;
-using SchemaNode.Property.Common;
 
 namespace SchemaNode.AI.Workflow;
 
@@ -95,7 +93,7 @@ public sealed class AIWorkflowNode<T>
         {
             var request = new AIChatRuntimeRequest
             {
-                Instruction = BuildInstruction(blocks, settings.Instruction),
+                Instruction = BuildInstruction(blocks),
                 SystemInstruction = settings.SystemPrompt,
                 Data = data,
                 // The runtime merges these with the built-in tools and the host options unless
@@ -260,7 +258,7 @@ public sealed class AIWorkflowNode<T>
         return (blocks, data);
     }
 
-    private static string BuildInstruction(IReadOnlyList<string> blocks, string? instruction)
+    private static string BuildInstruction(IReadOnlyList<string> blocks)
     {
         StringBuilder sb = new();
         foreach (string block in blocks)
@@ -269,9 +267,6 @@ public sealed class AIWorkflowNode<T>
             sb.AppendLine(block.Trim());
             sb.AppendLine();
         }
-
-        if (!string.IsNullOrWhiteSpace(instruction))
-            sb.AppendLine(instruction.Trim());
 
         return sb.ToString().Trim();
     }
