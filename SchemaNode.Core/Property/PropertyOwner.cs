@@ -1,5 +1,4 @@
 using SchemaNode.Attribute;
-using SchemaNode.Property.Core;
 using SchemaNode.Property.Record;
 using SchemaNode.Runtime;
 using SchemaNode.Utility;
@@ -7,9 +6,6 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using SchemaNode.Property.Struct;
 using SchemaNode.Context;
-using System.Security.Cryptography.X509Certificates;
-using System.Data.Common;
-using System.Runtime.CompilerServices;
 
 namespace SchemaNode.Property;
 
@@ -63,6 +59,17 @@ public abstract class PropertyOwner
         {
             Extensions[property.Name] = node;
         }
+        return this;
+    }
+
+    internal PropertyOwner ForceSetProperty<T, V>(V value) where T: IProperty
+    {
+        Extensions ??= [];
+        var node = value.ToJsonNode();
+        if (node == null) return this;
+
+        // Keep stackable properties as array, easily for rendering
+        Extensions[typeof(T).GetPropertyName()] = node;
         return this;
     }
 
@@ -268,7 +275,7 @@ public abstract class PropertyOwner
     /// <summary>
     /// Convert to Introspection
     /// </summary>
-    internal PropertyOwner? ToIntrospection(ISchemaContext context, string? kind = null)
+    internal virtual PropertyOwner? ToIntrospection(ISchemaContext context, string? kind = null)
     {
         PropertyOwner? introspection = this.ToJsonNode().FromJson(this.GetType()) as PropertyOwner;
         if (introspection is null) return null;

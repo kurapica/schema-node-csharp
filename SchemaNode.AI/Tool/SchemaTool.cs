@@ -84,6 +84,8 @@ internal sealed class SchemaTool : AIFunction
                     : argument.Default;
             }
 
+            _context.LogDebug($"[SchemaTool] Invoking tool '{Name}' with arguments: {string.Join(", ", values.Select(p => $"{p}"))}");
+
             WorkflowExecutionResult result = await WorkflowExecutor
                 .RunAsync(_context, _workflow, values, _onLog, cancellationToken)
                 .ConfigureAwait(false);
@@ -112,6 +114,8 @@ internal sealed class SchemaTool : AIFunction
                 else
                     values.Add(Convert(value));
             }
+
+            _context.LogDebug($"[SchemaTool] Invoking tool '{Name}' with arguments: {string.Join(", ", values.Select(p => $"{p}"))}");
 
             try
             {

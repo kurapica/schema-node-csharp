@@ -156,6 +156,11 @@ public interface IWorkflowSession<in T>
 /// <typeparam name="T"></typeparam>
 public interface IWorkflowPayload<T>;
 
+/// <summary>
+/// The workflow node provides the return value of the whole workflow
+/// </summary>
+public interface IWorkflowReturn;
+
 
 /// <summary>
 /// Represents the node name in the current workspace

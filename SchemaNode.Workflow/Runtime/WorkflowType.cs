@@ -117,10 +117,13 @@ public sealed class WorkflowType : NodeType
             if (subRefTypes is { Length: > 0 })
                 foreach (var refType in subRefTypes) refTypes.Add(refType);
 
-            if (string.IsNullOrWhiteSpace(node.Payload)) continue;
-            node.PayloadValueType = await context.GetNodeTypeAsync<ValueType>(node.Payload, token: token).ConfigureAwait(false);
-            if (node.PayloadValueType == null)
-                Error ??= WorkflowErrorCodes.WORKFLOW_NODE_VALUE_TYPE_NOT_VALID;
+            var workflowNodeType = await context.GetNodeTypeAsync<WorkflowNodeType>(node.Type, token: token).ConfigureAwait(false);
+            if (workflowNodeType is null)
+            {
+                Error ??= WorkflowErrorCodes.WORKFLOW_NODE_TYPE_NOT_VALID;
+                continue;
+            }
+            node.PayloadValueType = workflowNodeType?.Payload;
         }
         _refTypes = refTypes.Count == 0 ? null : refTypes.ToArray();
 
@@ -295,6 +298,7 @@ public sealed class WorkflowType : NodeType
 
             var wfContext = ActivatorUtilities.CreateInstance<WorkflowContext>(context.Services);
             wfContext.CopySchemaContextItem(context); // copy context items
+            wfContext.Locale = context.Locale;
 
             // Check args
             IValueAccess[]? initArgs = null;

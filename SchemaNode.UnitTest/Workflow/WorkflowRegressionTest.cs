@@ -208,6 +208,53 @@ public class WorkflowRegressionTest : AppTestBase
         Assert.IsFalse(string.IsNullOrEmpty(entries.Error), "A workflow must have exactly one entry node.");
     }
 
+    [TestMethod]
+    public async Task ReturnNode_SetsWorkflowPayloadAndTerminatesEarly()
+    {
+        WorkflowRuntimeType workflow = await SaveWorkflowAsync("returning",
+            new WorkflowStepSchema { Name = "start", Type = DelayType, Args = [DelayArg(0)] },
+            new WorkflowStepSchema
+            {
+                Name = "result",
+                Type = "system.workflow.control.return<system.string>",
+                Payload = "system.string",
+                Args = [new CallArg { Value = JsonValue.Create("done") }],
+                Previous = ["start"],
+            },
+            new WorkflowStepSchema { Name = "after", Type = DelayType, Args = [DelayArg(0)], Previous = ["result"] });
+
+        List<WorkflowLog> logs = [];
+        WorkflowContext? context = await workflow.ProcessWorkflowAsync(Context, log =>
+        {
+            lock (logs) logs.Add(log);
+        });
+        Assert.IsNotNull(context, "The workflow should be started.");
+
+        try
+        {
+            Assert.IsTrue(await WaitUntilAsync(() =>
+            {
+                lock (logs) return logs.Any(l => l.Step is null);
+            }), "The return node should terminate the workflow.");
+
+            WorkflowLog? terminal;
+            lock (logs) terminal = logs.LastOrDefault(l => l.Step is null);
+
+            Assert.AreEqual("done", terminal?.Payload?.ToString(),
+                "The payload of the done return node should be the workflow result.");
+            Assert.AreEqual(WorkflowStatus.Done, context.GetWorkflowStatus("result"),
+                "The return node should be done before the workflow is terminated.");
+
+            lock (logs)
+                Assert.IsFalse(logs.Any(l => l.Step?.Name == "after"),
+                    "Nodes after the return node must not be processed.");
+        }
+        finally
+        {
+            await context.TerminateAsync();
+        }
+    }
+
     private const string DelayType = "system.workflow.control.delay";
 
     private static CallArg DelayArg(long duration) => new() { Value = JsonValue.Create(duration) };

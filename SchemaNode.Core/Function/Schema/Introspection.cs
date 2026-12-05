@@ -73,11 +73,11 @@ public static class Introspection
     /// <summary>
     /// Gets the node schema of the give semantic type
     /// </summary>
-    public static async Task<NodeSchema?> getschema(SchemaContext context, string type, bool full = false)
+    public static async Task<NodeSchema?> getschema(SchemaContext context, string? type = null)
     {
-        var schemaType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync(type).ConfigureAwait(false) : null;
+        var schemaType = await context.GetNodeTypeAsync(type ?? "").ConfigureAwait(false);
         if (schemaType is null) return null;
-        return full ? schemaType.GetNodeSchema() : schemaType.SchemaRef?.ToIntrospection(context) as NodeSchema;
+        return schemaType.SchemaRef?.ToIntrospection(context) as NodeSchema;
     }
 
     #region Inner type

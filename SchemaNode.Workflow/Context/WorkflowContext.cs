@@ -467,7 +467,7 @@ public class WorkflowContext: SchemaContext
         LogWorkflow(workflow);
 
         // schedule the workflow context for next processing
-        if (!init) _scheduler.Schedule(this); 
+        if (!init && workflow is not IWorkflowReturn) _scheduler.Schedule(this); 
         
         // save
         Persistence();
@@ -656,11 +656,34 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public IValueAccess? GetWorkflowPayload()
     {
-        if (WorkflowType?.Payload is null || _workflow is null) return null;
+        if (_workflow is null) return null;
+
+        // a done return node defines the workflow result and takes precedence over the terminal nodes
+        if (TryGetDoneReturnPayload(out IValueAccess? returned)) return returned;
+
+        if (WorkflowType?.Payload is null) return null;
         foreach (var v in GetFinalPayload(_workflow))
             if (v.Type.IsAssignableTo(WorkflowType.Payload))
                 return v;
         return null;
+    }
+
+    /// <summary>
+    /// Finds the payload of a done return node, the return node ends the workflow early
+    /// </summary>
+    bool TryGetDoneReturnPayload(out IValueAccess? payload)
+    {
+        payload = null;
+        if (_workflow == null) return false;
+
+        foreach ((string name, WorkflowState state) in _states)
+        {
+            if (state.Status != WorkflowStatus.Done) continue;
+            if (_workflow.FindByName(name) is not IWorkflowReturn) continue;
+            payload = state.Payload;
+            return true;
+        }
+        return false;
     }
     
     /// <summary>
@@ -674,7 +697,7 @@ public class WorkflowContext: SchemaContext
         try
         {
             if (_workflow == null) return;
-            
+
             // Find the next workflow nodes to process
             var next = GetNextWorkflowToProcess(_workflow);
             if (next == null)

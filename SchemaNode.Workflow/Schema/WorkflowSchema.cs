@@ -35,6 +35,7 @@ public sealed class WorkflowTypeKind;
 [Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", $"@{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}", NODE_SELF)]
 [Meta<AccessValueTypeProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessvaluetype)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", NODE_SELF)]
 [Meta<KindProvider>(SCHEMA_KIND_NODE_FUNC_ARG)]
+[Meta<TypeProvider>(nameof(Payload))]
 [Relation<EntrySource, Assign>($"{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}.{ARRAY_ELEMENT}", $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}")]
 public sealed class WorkflowSchema: PropertyOwner
 {

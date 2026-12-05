@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:SchemaNode.Avalonia.Man.Views"
+             xmlns:view="using:SchemaNode.Avalonia.View"
              xmlns:loc="using:SchemaNode.Avalonia.View.Localization"
              xmlns:inf="using:SchemaNode.Avalonia.Man.Infrastructure"
              x:Class="SchemaNode.Avalonia.Man.Views.TypeDocumentView"
@@ -47,7 +48,7 @@
     <Border Grid.Column="1" Width="360" Margin="12,0,0,0" Padding="8"
             Background="#F7F8FA" BorderBrush="#DDE1E6" BorderThickness="1"
             IsVisible="{Binding IsChatVisible}">
-      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto">
         <DockPanel Grid.Row="0">
           <Button DockPanel.Dock="Right" Padding="8,2"
                   Content="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.close}"
@@ -86,7 +87,22 @@
                  TextWrapping="Wrap"
                  Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}" />
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,6,0,0" Spacing="8">
+        <!-- Workflow tools for this conversation: a system.list of workflow type references,
+             rendered by the shared schema view so only workflows can be selected. -->
+        <Border Grid.Row="4" Background="White" BorderBrush="#E1E5EA" BorderThickness="1"
+                Margin="0,6,0,0" Padding="6">
+          <StackPanel Spacing="4">
+            <TextBlock FontWeight="SemiBold"
+                       Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.toolworkflows}" />
+            <TextBlock Foreground="Gray" TextWrapping="Wrap"
+                       Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.toolworkflows.hint}" />
+            <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+              <view:SchemaView Node="{Binding ToolWorkflowsWrapper}" Registry="{Binding Editor.Registry}" />
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,6,0,0" Spacing="8">
           <Button Padding="12,3" Command="{Binding SendChatCommand}"
                   Content="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.send}" />
           <Button Padding="12,3" Command="{Binding StopChatCommand}"

@@ -10,6 +10,8 @@ using SchemaNode.Schema;
 using SchemaNode.Workflow;
 using static SchemaNode.Utility.WorkflowConstant;
 using static SchemaNode.AI.Utility.Constant;
+using static SchemaNode.Utility.Constant;
+using SchemaNode.Property.Common;
 
 namespace SchemaNode.AI.Workflow;
 
@@ -26,6 +28,7 @@ public sealed class AIWorkflowNode<T>
     : BaseWorkflow, IWorkflowSettings<AIWorkflowSettings>, IWorkflowSession<AIWorkflowSession>, IWorkflowPayload<T>
 {
     private static readonly JsonSerializerOptions SettingsJson = new(JsonSerializerDefaults.Web);
+    private readonly object _logGate = new();
     private string? _settingsError;
 
     /// <inheritdoc />
@@ -52,21 +55,18 @@ public sealed class AIWorkflowNode<T>
     }
 
     /// <summary>
-    /// Calls the model and stores its answer as the node payload.
+    /// Streams the model answer into the workflow log and stores the accumulated answer as the node
+    /// payload. Text deltas, tool activity and nested tool workflow logs are forwarded as they
+    /// arrive so process-workflow-stream observes them in real time.
     /// </summary>
     /// <param name="context">The workflow context.</param>
     /// <param name="session">The node session, or null on the first call.</param>
     /// <param name="prompt">Optional text bound to the node's <c>prompt</c> argument.</param>
-    /// <param name="input">
-    /// Optional current workflow context object bound to the node's <c>input</c> argument.
-    /// Prompt sources of kind <c>Context</c> serialize this object.
-    /// </param>
     /// <returns>The updated session.</returns>
     public async Task<AIWorkflowSession?> ProcessAsync(
         WorkflowContext context,
         AIWorkflowSession? session,
-        string? prompt = null,
-        JsonNode? input = null)
+        [Meta<SchemaType>(typeof(Scalar.Prompt))] string? prompt = null)
     {
         session ??= new AIWorkflowSession();
         AIWorkflowSettings settings = Settings ?? new AIWorkflowSettings();
@@ -88,26 +88,47 @@ public sealed class AIWorkflowNode<T>
             return session;
         }
 
-        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt, input);
+        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt);
 
-        AIChatRuntimeResult result;
+        AIChatRuntimeResult? result = null;
         try
         {
-            result = await runtime.CompleteAsync(
-                context,
-                new AIChatRuntimeRequest
+            var request = new AIChatRuntimeRequest
+            {
+                Instruction = BuildInstruction(blocks, settings.Instruction),
+                SystemInstruction = settings.SystemPrompt,
+                Data = data,
+                // The runtime merges these with the built-in tools and the host options unless
+                // NoPublicTool is enabled, in which case only the tools above are used.
+                ToolWorkflows = settings.Tools ?? [],
+                NoPublicTool = settings.NoPublicTool,
+                JsonOutput = true,
+            };
+            await foreach (AIChatRuntimeUpdate update in runtime
+                               .StreamAsync(context, request, CancellationToken.None)
+                               .ConfigureAwait(false))
+            {
+                if (update is AIChatRuntimeCompleted completed)
                 {
-                    Instruction = BuildInstruction(blocks, settings.Instruction),
-                    SystemInstruction = settings.SystemPrompt,
-                    Data = data,
-                    JsonOutput = true,
-                },
-                CancellationToken.None).ConfigureAwait(false);
+                    result = completed.Result;
+                    continue;
+                }
+
+                LogRuntimeUpdate(context, update);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             session.LastError = ex.Message;
             context.Error(this, $"AI workflow failed: {ex.Message}");
+            return session;
+        }
+
+        if (result is null)
+        {
+            const string message = "The AI workflow returned no answer.";
+            session.LastError = message;
+            context.Error(this, message);
             return session;
         }
 
@@ -141,14 +162,60 @@ public sealed class AIWorkflowNode<T>
         return session;
     }
 
+    /// <summary>
+    /// Mirrors the AI runtime tool activity into the workflow log so process-workflow-stream can
+    /// observe the tool requests, their results and the workflow steps the tools execute.
+    /// </summary>
+    private void LogRuntimeUpdate(WorkflowContext context, AIChatRuntimeUpdate update)
+    {
+        lock (_logGate)
+        {
+            switch (update)
+            {
+                case AIChatRuntimeDelta delta:
+                    context.LogWorkflow(this, new JsonObject
+                    {
+                        ["phase"] = "text_delta",
+                        ["text"] = delta.Text,
+                    });
+                    break;
+
+                case AIChatRuntimeToolStarted started:
+                    context.LogWorkflow(this, new JsonObject
+                    {
+                        ["phase"] = "tool_request",
+                        ["tool"] = started.Tool,
+                        ["workflow"] = started.Workflow,
+                        ["arguments"] = started.Arguments?.DeepClone(),
+                    });
+                    break;
+
+                case AIChatRuntimeToolCompleted completed:
+                    JsonObject message = new()
+                    {
+                        ["phase"] = "tool_result",
+                        ["tool"] = completed.Tool,
+                    };
+                    if (!string.IsNullOrWhiteSpace(completed.Error))
+                        message["error"] = completed.Error;
+
+                    context.LogWorkflow(this, message, completed.Output);
+                    break;
+
+                case AIChatRuntimeWorkflowLog { Log.Step: not null } toolLog:
+                    context.LogWorkflow(this, inner: toolLog.Log);
+                    break;
+            }
+        }
+    }
+
     /// <inheritdoc />
     public Task ReleaseSessionAsync(WorkflowContext context, AIWorkflowSession? session) => Task.CompletedTask;
 
     private static (List<string> Text, List<AIChatDataBlock> Data) BuildPromptBlocks(
         WorkflowContext context,
         AIWorkflowSettings settings,
-        string? prompt,
-        JsonNode? input)
+        string? prompt)
     {
         List<string> blocks = [];
         List<AIChatDataBlock> data = [];
@@ -156,7 +223,6 @@ public sealed class AIWorkflowNode<T>
         if (!string.IsNullOrWhiteSpace(prompt))
             blocks.Add("Call prompt:\n" + prompt.Trim());
 
-        bool hasContextSource = false;
         foreach (AIWorkflowPromptSource source in settings.Prompts ?? [])
         {
             switch (source.Kind)
@@ -166,19 +232,9 @@ public sealed class AIWorkflowNode<T>
                         blocks.Add(FormatBlock(source.Label ?? "Instruction", source.Text));
                     break;
 
-                case AIWorkflowPromptSourceKind.Context:
-                    hasContextSource = true;
-                    if (input is not null)
-                        data.Add(new AIChatDataBlock(source.Label ?? "input", input.DeepClone()));
-                    break;
-
                 case AIWorkflowPromptSourceKind.Payload:
-                    string sourceName = source.Node?.Trim() ?? string.Empty;
-                    if (sourceName.Length == 0) break;
-
-                    string path = source.Path?.Trim() ?? string.Empty;
-                    string access = path.Length == 0 ? sourceName : $"{sourceName}.{path}";
-                    IValueAccess? payload = context.GetWorkflowPayload(access);
+                    string access = source.Access?.Trim() ?? string.Empty;
+                    IValueAccess? payload = !string.IsNullOrWhiteSpace(access) ? context.GetWorkflowPayload(access) : null;
                     if (payload is null)
                     {
                         blocks.Add($"[payload '{access}' is unavailable]");
@@ -200,9 +256,6 @@ public sealed class AIWorkflowNode<T>
                     break;
             }
         }
-
-        if (input is not null && !hasContextSource)
-            data.Add(new AIChatDataBlock("input", input.DeepClone()));
 
         return (blocks, data);
     }

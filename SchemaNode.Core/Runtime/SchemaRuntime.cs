@@ -190,6 +190,11 @@ public class SchemaRuntime : ISchemaRuntime
                     };
                     node.SetProperty<SystemDefined, bool>(true);
                     node.SetProperty<Display, LocaleString>(node.FullName);
+
+                    var key = $"{node.FullName}.{nameof(Description).ToLowerInvariant()}";
+                    if (Locale.Exist(key))
+                        node.SetProperty<Description, LocaleString>(key);
+
                     root.Schemas = root.Schemas != null ? root.Schemas.Concat([node]).ToArray() : [node];
                     root = node;
                     root.Schemas ??= [];

@@ -76,6 +76,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <DockPanel Grid.Row="0">
@@ -134,7 +135,22 @@
                          TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                          Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}" />
 
-                <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,6,0,0">
+                <!-- Workflow tools for this conversation: a system.list of workflow type references,
+                     rendered by the shared schema view so only workflows can be selected. -->
+                <Border Grid.Row="4" Background="White" BorderBrush="#E1E5EA" BorderThickness="1"
+                        Margin="0,6,0,0" Padding="6">
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold"
+                                   Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.toolworkflows}" />
+                        <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,4"
+                                   Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.toolworkflows.hint}" />
+                        <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                            <view:SchemaView Node="{Binding ToolWorkflowsWrapper}" Registry="{Binding Editor.Registry}" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="0,6,0,0">
                     <Button Padding="12,3" Command="{Binding SendChatCommand}"
                             Content="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.send}" />
                     <Button Padding="12,3" Margin="8,0,0,0" Command="{Binding StopChatCommand}"
