@@ -87,6 +87,11 @@ public static class SystemStr
     public static class Convert
     {
         /// <summary>
+        /// Join the strings
+        /// </summary>
+        public static string join([Meta<Default>("")] string sep, params string[] items) => string.Join(sep, items.SkipWhile(string.IsNullOrWhiteSpace));
+
+        /// <summary>
         /// Concat
         /// </summary>
         public static string concat([Meta<Default>("")] string str1, [Meta<Default>("")] string str2) => string.Concat(str1, str2);

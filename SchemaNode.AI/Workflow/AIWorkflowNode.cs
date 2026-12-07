@@ -63,8 +63,7 @@ public sealed class AIWorkflowNode<T>
     /// <returns>The updated session.</returns>
     public async Task<AIWorkflowSession?> ProcessAsync(
         WorkflowContext context,
-        AIWorkflowSession? session,
-        [Meta<SchemaType>(typeof(Scalar.Prompt))] string? prompt = null)
+        AIWorkflowSession? session)
     {
         session ??= new AIWorkflowSession();
         AIWorkflowSettings settings = Settings ?? new AIWorkflowSettings();
@@ -86,7 +85,13 @@ public sealed class AIWorkflowNode<T>
             return session;
         }
 
-        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt);
+        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings);
+
+        // Record this node's hosting workflow for the whole turn. The runtime hides it from the
+        // implicit public tools but lets this node name it explicitly to recurse, and the chain is
+        // copied into nested workflow contexts so the recursion bound applies to the whole call.
+        AIWorkflowCallChain? previousChain = context.GetContextItem<AIWorkflowCallChain>();
+        context.SetContextItem(new AIWorkflowCallChain(previousChain, context.WorkflowType?.Name));
 
         AIChatRuntimeResult? result = null;
         try
@@ -100,8 +105,9 @@ public sealed class AIWorkflowNode<T>
                 // NoPublicTool is enabled, in which case only the tools above are used.
                 ToolWorkflows = settings.Tools ?? [],
                 NoPublicTool = settings.NoPublicTool,
-                JsonOutput = true,
+                JsonOutput = PayloadType is SchemaNode.Runtime.StructType or SchemaNode.Runtime.ArrayType,
             };
+
             await foreach (AIChatRuntimeUpdate update in runtime
                                .StreamAsync(context, request, CancellationToken.None)
                                .ConfigureAwait(false))
@@ -120,6 +126,10 @@ public sealed class AIWorkflowNode<T>
             session.LastError = ex.Message;
             context.Error(this, $"AI workflow failed: {ex.Message}");
             return session;
+        }
+        finally
+        {
+            context.SetContextItem(previousChain);
         }
 
         if (result is null)
@@ -212,14 +222,10 @@ public sealed class AIWorkflowNode<T>
 
     private static (List<string> Text, List<AIChatDataBlock> Data) BuildPromptBlocks(
         WorkflowContext context,
-        AIWorkflowSettings settings,
-        string? prompt)
+        AIWorkflowSettings settings)
     {
         List<string> blocks = [];
         List<AIChatDataBlock> data = [];
-
-        if (!string.IsNullOrWhiteSpace(prompt))
-            blocks.Add("Call prompt:\n" + prompt.Trim());
 
         foreach (AIWorkflowPromptSource source in settings.Prompts ?? [])
         {
@@ -231,7 +237,7 @@ public sealed class AIWorkflowNode<T>
                     break;
 
                 case AIWorkflowPromptSourceKind.Payload:
-                    string access = source.Access?.Trim() ?? string.Empty;
+                    string access = source.Source?.Trim() ?? string.Empty;
                     IValueAccess? payload = !string.IsNullOrWhiteSpace(access) ? context.GetWorkflowPayload(access) : null;
                     if (payload is null)
                     {

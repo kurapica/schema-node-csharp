@@ -22,6 +22,8 @@
   "system.workflow.ai.prompt.access.description": "Optional payload access path (for example max) used when the source kind is Payload, so only one field of the upstream node payload is taken.",
   "system.workflow.ai.prompt.text": "Text",
   "system.workflow.ai.prompt.text.description": "Literal text content used when the source kind is Text.",
+  "system.workflow.ai.prompt.source": "The source",
+  "system.workflow.ai.prompt.source.description": "The payload from the workflow or previous node",
   "system.workflow.ai.session": "AI Node Session",
   "system.workflow.ai.session.description": "Session state of the AI workflow node that records the last failure error, making it easier to diagnose a run after it finishes.",
   "system.workflow.ai.session.lastError": "Last Error",

@@ -29,6 +29,7 @@ internal static class Extension
             new ForceStringConverter(),
             new FlexibleLongConverter(),
             new PropertyOwnerConverterFactory(),
+            new DataNodeConverter(),
         },
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,

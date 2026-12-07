@@ -84,7 +84,7 @@ public static class SchemaStorageProviderExtension
         // save runtime
         if (node == null)
         {
-            parent = await context.GetNodeTypeAsync(string.Join('.', schema.Name.Split(".").Where(s => !string.IsNullOrEmpty(s)).SkipLast(1)), token: token).ConfigureAwait(false);
+            parent = await context.GetNodeTypeAsync(string.Join('.', schema.FullName.Split(".").Where(s => !string.IsNullOrEmpty(s)).SkipLast(1)), token: token).ConfigureAwait(false);
             if (parent is Runtime.NamespaceType ns)
                 ns.SaveNodeSchema(schema);
         }

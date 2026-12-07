@@ -12,10 +12,12 @@ namespace SchemaNode.WorkflowNode.Control;
 public class GotoWorkflow: BaseWorkflow
 {
     public async Task ProcessAsync(WorkflowContext context, bool flag, 
-        [Meta<SchemaType>(typeof(NodeName))] string? trueNode, 
-        [Meta<SchemaType>(typeof(NodeName))] string falseNode)
+        [Meta<SchemaType>(typeof(NodeName))] string trueNode)
     {
         await Task.Yield();
-        context.Goto(this, flag ? trueNode : falseNode);
+        if (flag)
+            context.Goto(this, trueNode);
+        else
+            SetPayload(context, null);
     }
 }

@@ -17,7 +17,7 @@ namespace SchemaNode.Struct;
 [Meta<SchemaKind>(SCHEMA_KIND_NODE_ENTRY, SCHEMA_KIND_ORDER_ENTRY)]
 [Meta<SchemaType>(NS_SYSTEM_ENTRY)]
 [Meta<Attach>(SCHEMA_KIND_NODE_ENTRY)]
-[Meta<Append>(typeof(Disable), typeof(Display))]
+[Meta<Append>(typeof(Disable), typeof(Display), typeof(Description))]
 public class Entry<T>: PropertyOwner where T: notnull
 {
     /// <summary>

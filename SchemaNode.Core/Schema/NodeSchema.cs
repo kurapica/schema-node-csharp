@@ -64,7 +64,7 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
     [Meta<SchemaType>(typeof(NodeKind))]
     [Meta<Immutable>(true)]
     public string Kind { get; set; } = null!;
-          
+
     /// <summary>
     /// The sub schemas (for namespace schemas)
     /// </summary>
@@ -164,28 +164,6 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
     // Create Node Schema with split namespace and name
     internal static NodeSchema Create(ISchemaRuntime runtime, string kind, string @namespace, string name, Type? type = null, string? display = null)
         => Create(runtime, kind, $"{@namespace}.{name}".Trim('.'), type, display);
-
-
-    /// <summary>
-    /// Convert to Introspection
-    /// </summary>
-    internal override PropertyOwner? ToIntrospection(ISchemaContext context, string? kind = null)
-    {
-        var introspection = base.ToIntrospection(context, kind) as NodeSchema;
-        if (Kind.Equals(NODE_KIND_NAMESPACE, StringComparison.OrdinalIgnoreCase) && context is SchemaContext ctx && ctx.GetNodeTypeAsync(FullName).ConfigureAwait(false).GetAwaiter().GetResult() is Runtime.NamespaceType ns) 
-            introspection!.Schemas = ns.GetNodeSchemas().Select(x => {
-                var subNode = new NodeSchema()
-                {
-                    Name = x.Name,
-                    Namespace = x.Namespace,
-                    Kind = x.Kind,
-                };
-                subNode.ForceSetProperty<Display, JsonNode>(x.GetProperty<Display>()?.ToIntrospection(context) ?? "");
-                subNode.ForceSetProperty<Description, JsonNode>(x.GetProperty<Description>()?.Value?.ToString(context) ?? "");
-                return subNode;
-            }).ToArray()!;
-        return introspection;
-    }
 }
 
 /// <summary>

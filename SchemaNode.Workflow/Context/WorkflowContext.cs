@@ -25,6 +25,7 @@ public class WorkflowContext: SchemaContext
     private readonly IServiceScope _scope;
     private readonly IWorkflowScheduler _scheduler;
     private readonly ConcurrentDictionary<string, WorkflowState> _states = [];
+    private readonly CancellationTokenSource _lifetime = new();
     private IValueAccess[]? _args = null;
     private Subject<WorkflowLog>? _stepNotify;
 
@@ -70,6 +71,11 @@ public class WorkflowContext: SchemaContext
     /// The entry workflow node
     /// </summary>
     public BaseWorkflow? EntryWorkflow => _workflow;
+
+    /// <summary>
+    /// The token cancelled when the workflow context is terminated
+    /// </summary>
+    internal CancellationToken CancellationToken => _lifetime.Token;
 
     #endregion
 
@@ -511,7 +517,10 @@ public class WorkflowContext: SchemaContext
         // Log
         LogWorkflow(workflow);
         LogError($"[WorkflowContext]{Id} Error [BaseWorkflow] {name} [Exception] {exception}");
-        
+
+        // schedule the workflow context for processing, so the failed branch is terminated
+        _scheduler.Schedule(this);
+
         // save
         Persistence();
     }
@@ -679,7 +688,7 @@ public class WorkflowContext: SchemaContext
         foreach ((string name, WorkflowState state) in _states)
         {
             if (state.Status != WorkflowStatus.Done) continue;
-            if (_workflow.FindByName(name) is not IWorkflowReturn) continue;
+            if (_workflow.FindByName(name) is not IWorkflowReturn || state.Payload == null || state.Payload.IsEmpty) continue;
             payload = state.Payload;
             return true;
         }
@@ -746,7 +755,7 @@ public class WorkflowContext: SchemaContext
     /// <summary>
     /// Terminate the workflow context in background, the process lock guarantees the current process is not disposed halfway
     /// </summary>
-    void TerminateBackground()
+    internal void TerminateBackground()
     {
         Task.Run(async () =>
         {
@@ -778,6 +787,15 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public async Task TerminateAsync()
     {
+        try
+        {
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the context is already terminated
+        }
+
         LogInformation($"[WorkflowContext]{Id} Terminated");
         
         foreach ((string name, WorkflowState value) in _states)
@@ -871,6 +889,8 @@ public class WorkflowContext: SchemaContext
         _stepNotify?.Dispose();
         _stepNotify = null;
         _workflow = null;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _scope.Dispose();
     }
 
@@ -1127,6 +1147,19 @@ public class WorkflowContext: SchemaContext
     }
     
     WorkflowState GetOrCreateWorkflowState(BaseWorkflow workflow) => GetOrCreateWorkflowState(workflow.Name);
+
+    /// <summary>
+    /// Re-schedule the workflow context for processing, used by nodes completed asynchronously
+    /// </summary>
+    internal void Reschedule() => _scheduler.Schedule(this);
+
+    /// <summary>
+    /// Whether the workflow node is still running in this context
+    /// </summary>
+    internal bool IsWorkflowRunning(BaseWorkflow workflow)
+        => _workflow != null
+           && _states.TryGetValue(workflow.Name, out WorkflowState? state)
+           && state.Status == WorkflowStatus.Running;
 
     private readonly SemaphoreSlim _processLock = new(1,1);
     

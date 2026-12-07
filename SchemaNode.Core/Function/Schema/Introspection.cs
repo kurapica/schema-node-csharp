@@ -1,9 +1,13 @@
 ﻿using SchemaNode.Attribute;
 using SchemaNode.Context;
+using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Scalar;
 using SchemaNode.Schema;
 using SchemaNode.Utility;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Function;
@@ -48,6 +52,20 @@ public static class Introspection
     }
 
     /// <summary>
+    /// Gets the node kinds
+    /// </summary>
+    public static async Task<KindInfo[]> getnodekinds(SchemaContext context)
+    {
+        var nodeKind = await context.GetNodeTypeAsync<Runtime.EnumType>(typeof(NodeKind).GetSchemaType()!).ConfigureAwait(false);
+        if (nodeKind is null) return [];
+        var kinds = (await nodeKind.GetEnumEntryAccessAsync(context, null).ConfigureAwait(false) ?? []).FirstOrDefault()?.Children;
+        return kinds?.Select(k => new KindInfo(k.Value, null,
+                k.GetProperty<Display>()?.ToIntrospection(context)?.ToString(),
+                k.GetProperty<Description>()?.ToIntrospection(context)?.ToString()
+        )).ToArray() ?? [];
+    }
+
+    /// <summary>
     /// Gets the properties of the given prototype kind
     /// </summary>
     public static async Task<List<PropertyInfo>> getkindproperties(SchemaContext context, string kind)
@@ -64,8 +82,9 @@ public static class Introspection
                 propType.Property, 
                 propType.Name,
                 propType.ValueType?.Name,
-                propType.GetProperty<Display>()?.Value?.ToString(context), 
-                propType.GetProperty<Description>()?.Value?.ToString(context)));
+                propType.GetProperty<Display>()?.ToIntrospection(context)?.ToString(), 
+                propType.GetProperty<Description>()?.ToIntrospection(context)?.ToString()
+            ));
         }
         return properties;
     }
@@ -80,7 +99,39 @@ public static class Introspection
         return schemaType.SchemaRef?.ToIntrospection(context) as NodeSchema;
     }
 
+    /// <summary>
+    /// Gets the sub types of the given semantic type, only namespace type has sub types
+    /// </summary>
+    public static async Task<NodeSchemaInfo[]> getsubschemas(SchemaContext context, string? type = null, string? kind = null, bool? onlyType = false)
+    {
+        if (type != null && type.StartsWith(NS_SYSTEM_SCHEMA, StringComparison.OrdinalIgnoreCase)) return [];
+        var schemaType = await context.GetNodeTypeAsync<Runtime.NamespaceType>(type ?? "").ConfigureAwait(false);
+        var schemas = schemaType?.GetNodeSchemas()?.Where(s => !s.FullName.StartsWith(NS_SYSTEM_SCHEMA, StringComparison.OrdinalIgnoreCase));
+        if (kind != null) schemas = schemas?.Where(s => s.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase));
+        if (onlyType == true) schemas = schemas?.Where(s => s.Kind != NODE_KIND_NAMESPACE);
+        return schemas?.Select(x =>
+        {
+            var subNode = new NodeSchemaInfo(
+                Name: x.Name,
+                Namespace: x.Namespace ?? "",
+                Kind: x.Kind,
+                Display: x.GetProperty<Display>()?.ToIntrospection(context)?.ToString(),
+                Description: x.GetProperty<Description>()?.ToIntrospection(context)?.ToString()
+            );
+            return subNode;
+        }).ToArray() ?? [];
+    }
+
+    /// <summary>
+    /// Gets the name of the node schema
+    /// </summary>
+    public static string getschemaname(SchemaContext context, NodeSchemaInfo schema) => $"{schema?.Namespace}.{schema?.Name}".Trim('.');
+
     #region Inner type
+
+
+    [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA}.{nameof(Introspection)}.{nameof(NodeSchemaInfo)}")]
+    public sealed record NodeSchemaInfo(string Namespace, string Name, string Kind, string? Display = null, string? Description = null);
 
     [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA}.{nameof(Introspection)}.{nameof(PropertyInfo)}")]
     public sealed record PropertyInfo(string Name, string Type, string? ValueType, string? Display = null, string? Description = null);

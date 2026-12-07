@@ -46,6 +46,12 @@ internal sealed class EnumGenerator : INodeSchemaGenerator
                string value = v.GetValue<string>()!.ToCamelCase();
                Entry<string> valueSchema = new () { Value = value };
                valueSchema.SetProperty<Display, LocaleString>($"{schema.FullName}.{value.ToLowerInvariant()}");
+
+               // Description from Locale File
+               string description = $"{schema.FullName}.{value.ToLowerInvariant()}.{nameof(Description).ToLowerInvariant()}";
+               if (Locale.Exist(description))
+                   valueSchema.SetProperty<Description, LocaleString>(description);
+
                return valueSchema;
             }).ToArray() 
        
@@ -62,7 +68,12 @@ internal sealed class EnumGenerator : INodeSchemaGenerator
                 },
             };
             valueSchema.SetProperty<Display, LocaleString>(type.GetSummaryFromXmlDoc(f) ?? $"{schema.FullName}.{f.Name.ToLowerInvariant()}");
-            
+
+            // Description from Locale File
+            string description = $"{schema.FullName}.{f.Name.ToLowerInvariant()}.{nameof(Description).ToLowerInvariant()}";
+            if (Locale.Exist(description))
+                valueSchema.SetProperty<Description, LocaleString>(description);
+
             // properties
             foreach (IProperty prop in f.GetMetaPropertiesForSchema<IProperty>(runtime, SCHEMA_KIND_NODE_ENTRY))
                 valueSchema.SetProperty(prop);

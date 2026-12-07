@@ -14,9 +14,9 @@ namespace SchemaNode.WorkflowNode.Control;
 [Meta<OfNodeKind>(NODE_KIND_WORKFLOW_NODE)]
 public class BreakWorkflow: BaseWorkflow
 {
-    public Task ProcessAsync(WorkflowContext context, bool cond)
+    public Task ProcessAsync(WorkflowContext context, bool cond, bool meet = true)
     {
-        if (cond)
+        if (cond == meet)
         {
             context.Terminate(this);
         }

@@ -89,7 +89,7 @@ public sealed class AIWorkflowPromptSource
     /// </summary>
     [Meta<EntrySourceConsumer>(true)]
     [Relation<Visible, Call>(NODE_SELF, NS_SYSTEM_LOGIC_EQ, $"@{nameof(Kind)}", AIWorkflowPromptSourceKind.Payload)]
-    public string? Access { get; set; }
+    public string? Source { get; set; }
 }
 
 /// <summary>

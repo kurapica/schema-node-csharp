@@ -281,18 +281,27 @@ public sealed class AIChatRuntime
     {
         List<SchemaTool> tools = [];
 
-        // The public tools apply to every conversation; a schemaType context also hides the schemaType
-        // that hosts the current call, so an AI node can never invoke itself as a tool. When
+        // Public tools are implicit and must never re-enter a workflow that is already running the
+        // current AI turn; in particular the workflow hosting the current call is always hidden from
+        // them. A node may still expose its own hosting workflow explicitly, which enables recursive
+        // AI tools; the active call chain bounds how often a workflow may be re-entered. When
         // NoPublicTool is set, only the tools requested by the caller are loaded so the context is
         // not filled with public tools.
-        string? hostingWorkflow = (context as WorkflowContext)?.WorkflowType?.Name;
+        AIWorkflowCallChain? activeChain = GetActiveCallChain(context);
         IEnumerable<string> publicWorkflows = noPublicTool
             ? Enumerable.Empty<string>()
             : DefaultToolWorkflows.Concat(_options.ToolWorkflows);
+        int maxRecursionDepth = Math.Max(1, _options.MaxToolRecursionDepth);
         IReadOnlyList<string> names = ResolveToolWorkflows(
             publicWorkflows,
             workflowNames,
-            hostingWorkflow);
+            activeChain,
+            maxRecursionDepth,
+            workflow => _logger.LogWarning(
+                "[AI] The recursive tool '{SchemaType}' was not exposed because its workflow is already active {Depth} times and the limit is {Limit}.",
+                workflow,
+                activeChain?.Count(workflow) ?? 0,
+                maxRecursionDepth));
         if (names.Count == 0) return tools;
 
         HashSet<string> usedNames = new(StringComparer.OrdinalIgnoreCase);
@@ -359,24 +368,61 @@ public sealed class AIChatRuntime
     }
 
     /// <summary>
+    /// Gets the workflows that currently host an active AI call. The AI workflow node records its
+    /// hosting workflow before it opens a turn, so a recursive tool call can be detected. When the
+    /// runtime is called without that record (for example a chat turn that happens to run in a
+    /// workflow context) the hosting workflow is still treated as active.
+    /// </summary>
+    private static AIWorkflowCallChain? GetActiveCallChain(SchemaContext context)
+    {
+        if (context.GetContextItem<AIWorkflowCallChain>() is { } chain) return chain;
+
+        string? hostingWorkflow = (context as WorkflowContext)?.WorkflowType?.Name;
+        return string.IsNullOrWhiteSpace(hostingWorkflow)
+            ? null
+            : new AIWorkflowCallChain(null, hostingWorkflow);
+    }
+
+    /// <summary>
     /// Merges the public tool workflows with the ones requested by a single conversation, removes
-    /// duplicates (case insensitive) and drops the schemaType that hosts the current call. Order is
-    /// preserved: public workflows first, then the conversation specific ones.
+    /// duplicates (case insensitive) and applies the recursion policy. Order is preserved: public
+    /// workflows first, then the conversation specific ones.
+    /// Public workflows are implicit, so any workflow already active in the call chain is dropped.
+    /// Requested workflows are explicit, so a node may re-enter its own hosting workflow until
+    /// <paramref name="maxRecursionDepth"/> active calls of that workflow are reached.
     /// </summary>
     internal static IReadOnlyList<string> ResolveToolWorkflows(
         IEnumerable<string?> publicWorkflows,
         IEnumerable<string?> requestedWorkflows,
-        string? hostingWorkflow)
+        AIWorkflowCallChain? activeChain,
+        int maxRecursionDepth,
+        Action<string>? onRecursionLimited = null)
     {
-        string? excluded = string.IsNullOrWhiteSpace(hostingWorkflow) ? null : hostingWorkflow.Trim();
+        int limit = Math.Max(1, maxRecursionDepth);
 
         List<string> names = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string? workflow in publicWorkflows.Concat(requestedWorkflows))
+        HashSet<string> added = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string? workflow in publicWorkflows)
         {
             string name = workflow?.Trim() ?? string.Empty;
-            if (name.Length == 0 || !seen.Add(name)) continue;
-            if (excluded is not null && name.Equals(excluded, StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Length == 0 || added.Contains(name)) continue;
+            if (activeChain is not null && activeChain.Contains(name)) continue;
+            added.Add(name);
+            names.Add(name);
+        }
+
+        foreach (string? workflow in requestedWorkflows)
+        {
+            string name = workflow?.Trim() ?? string.Empty;
+            if (name.Length == 0 || added.Contains(name)) continue;
+            if (activeChain is not null && activeChain.Count(name) >= limit)
+            {
+                onRecursionLimited?.Invoke(name);
+                continue;
+            }
+
+            added.Add(name);
             names.Add(name);
         }
 
@@ -523,6 +569,50 @@ public sealed class AIChatRuntime
         public ConcurrentQueue<string> Calls { get; } = new();
         public ConcurrentQueue<string> Errors { get; } = new();
     }
+}
+
+/// <summary>
+/// The workflows that currently host an active AI turn, outermost first. The AI workflow node
+/// records its hosting workflow before it opens a turn; the chain is copied into nested workflow
+/// contexts, so the runtime can tell whether a tool would re-enter an already active workflow and
+/// bound recursive AI tools.
+/// </summary>
+internal sealed class AIWorkflowCallChain
+{
+    /// <summary>Creates a chain that appends <paramref name="workflow"/> to <paramref name="previous"/>.</summary>
+    public AIWorkflowCallChain(AIWorkflowCallChain? previous, string? workflow)
+    {
+        string[] inherited = previous?.Workflows.ToArray() ?? [];
+        if (string.IsNullOrWhiteSpace(workflow))
+        {
+            Workflows = inherited;
+            return;
+        }
+
+        string[] next = new string[inherited.Length + 1];
+        Array.Copy(inherited, next, inherited.Length);
+        next[^1] = workflow.Trim();
+        Workflows = next;
+    }
+
+    /// <summary>The workflow names, outermost first.</summary>
+    public IReadOnlyList<string> Workflows { get; }
+
+    /// <summary>Counts how many active calls of <paramref name="workflow"/> the chain contains.</summary>
+    public int Count(string workflow)
+    {
+        int count = 0;
+        foreach (string name in Workflows)
+        {
+            if (name.Equals(workflow, StringComparison.OrdinalIgnoreCase))
+                count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Whether the chain already contains the given workflow.</summary>
+    public bool Contains(string workflow) => Count(workflow) > 0;
 }
 
 /// <summary>Sanitizes a schemaType name into a model tool name.</summary>

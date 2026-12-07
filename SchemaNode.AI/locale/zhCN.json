@@ -22,6 +22,8 @@
   "system.workflow.ai.prompt.access.description": "当来源类型为 Payload 时可选的负载访问路径（例如 max），用于只取上游节点负载中的某个字段。",
   "system.workflow.ai.prompt.text": "文本内容",
   "system.workflow.ai.prompt.text.description": "当来源类型为 Text 时使用的字面文本内容。",
+  "system.workflow.ai.prompt.source": "数据源",
+  "system.workflow.ai.prompt.source.description": "从之前节点或者工作流参数获取的值",
   "system.workflow.ai.session": "AI 节点会话",
   "system.workflow.ai.session.description": "AI 工作流节点的会话状态，记录最近一次运行失败的错误信息，便于运行结束后排查问题。",
   "system.workflow.ai.session.lastError": "最近错误",

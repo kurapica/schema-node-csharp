@@ -93,6 +93,25 @@ public static class SchemaNodeChatInjection
                 return client.GetChatClient(options.ModelId).AsIChatClient();
             }
 
+            case SchemaChatProvider.DeepSeek:
+            {
+                if (string.IsNullOrWhiteSpace(options.ApiKey))
+                    throw new InvalidOperationException(
+                        $"SchemaChat is not configured: {SchemaChatOptions.SectionName}:ApiKey is required for the DeepSeek provider.");
+
+                string baseUrl = string.IsNullOrWhiteSpace(options.Endpoint)
+                    ? "https://api.deepseek.com"
+                    : options.Endpoint.TrimEnd('/');
+                if (!baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                    baseUrl += "/v1";
+
+                OpenAIClient client = new(
+                    new ApiKeyCredential(options.ApiKey),
+                    new OpenAIClientOptions { Endpoint = new Uri(baseUrl) });
+
+                return client.GetChatClient(options.ModelId).AsIChatClient();
+            }
+
             case SchemaChatProvider.AzureOpenAI:
             {
                 if (string.IsNullOrWhiteSpace(options.Endpoint) || string.IsNullOrWhiteSpace(options.ApiKey))

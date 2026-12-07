@@ -30,6 +30,7 @@ internal static class JsonOptions
                     new ForceStringConverter(),
                     new FlexibleLongConverter(),
                     new PropertyOwnerConverterFactory(),
+                    new DataNodeConverter(),
                     new JsonDateTimeConverter(dfm, tz),
                     new JsonDateTimeOffsetConverter(dfm, tz),
                     new JsonNodeDateFormatConverter(dfm, tz),

@@ -343,7 +343,7 @@ public sealed class WorkflowType : NodeType
     /// <summary>
     /// Process the workflow streamly
     /// </summary>
-    public async IAsyncEnumerable<WorkflowLog> ProcessWorkflowStreamAsync(SchemaContext context, object?[]? args = null, [EnumeratorCancellation] CancellationToken token = default)
+    public async IAsyncEnumerable<WorkflowLog> ProcessWorkflowStreamAsync(SchemaContext context, object?[]? args = null, [EnumeratorCancellation] CancellationToken token = default, Action<WorkflowContext>? onStarted = null)
     {
         Channel<WorkflowLog> channel = Channel.CreateUnbounded<WorkflowLog>();
 
@@ -363,6 +363,10 @@ public sealed class WorkflowType : NodeType
                     channel.Writer.TryWrite(new WorkflowLog(Guid.Empty, null, WorkflowStatus.Error, JsonValue.Create(Error)));
 
                 channel.Writer.TryComplete();
+            }
+            else
+            {
+                onStarted?.Invoke(ctx);
             }
         }
         catch (Exception ex)
