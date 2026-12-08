@@ -571,6 +571,31 @@ public class WorkflowContext: SchemaContext
             }
 
             ResetWorkflowState(newWorkflow);
+
+            // done previous
+            void DonePreviousState(BaseWorkflow wf)
+            {
+                if (wf.Previous is { Length: > 0})
+                {
+                    foreach(var p in wf.Previous)
+                    {
+                        if (_states.TryGetValue(p.Name, out WorkflowState? s))
+                        {
+                            if (s.Status == WorkflowStatus.Waiting) {
+                                s.Status = WorkflowStatus.Done;
+                                DonePreviousState(p);
+                            }
+                        }
+                        else
+                        {
+                            var state = GetOrCreateWorkflowState(p);
+                            state.Status = WorkflowStatus.Done;
+                            DonePreviousState(p);
+                        }
+                    }
+                }
+            }
+            DonePreviousState(newWorkflow);
         }
 
         // call back
