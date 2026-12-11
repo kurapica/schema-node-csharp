@@ -641,7 +641,8 @@ public class WorkflowContext: SchemaContext
         {
             foreach (var next in workflow.Next)
             {
-                Terminate(next.Name, true);
+                if (next.Previous is { Length: > 0 } && next.Previous.All(p => GetWorkflowStatus(p) == WorkflowStatus.Terminated))
+                    Terminate(next.Name, true);
             }
         }
 
@@ -1081,12 +1082,9 @@ public class WorkflowContext: SchemaContext
         if (state.Status == WorkflowStatus.Waiting)
         {
             // check previous
-            if (workflow.Previous != null && 
-                workflow.Previous.Select(prev => GetOrCreateWorkflowState(prev))
-                    .Any(prevState => prevState.Status != WorkflowStatus.Done))
-            {
+            var prevs = workflow.Previous != null ? workflow.Previous.Select(prev => GetOrCreateWorkflowState(prev)).ToArray() : null;
+            if (prevs is { Length: > 0 } && !(prevs.Any(p => p.Status == WorkflowStatus.Done) && prevs.All(p => p.Status == WorkflowStatus.Done || p.Status == WorkflowStatus.Terminated)))
                 return null; // previous not done yet
-            }
             
             return (workflow, state);
         }

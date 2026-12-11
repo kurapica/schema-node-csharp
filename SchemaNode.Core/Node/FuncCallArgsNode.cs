@@ -2,6 +2,7 @@ using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Function;
 using SchemaNode.Property.String;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
@@ -392,7 +393,8 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
 
         _initData = null;
 
-        IValueAccess? defineNode = FindDefineNode();
+        // Entry source provider
+        (IValueAccess? defineNode, FuncCall? replace) = FindDefineNode();
         for (int i = 0; i < _funcType.Args.Length; i++)
         {
             FunctionNodeArgument arg = _funcType.Args[i];
@@ -444,7 +446,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
                     IValueAccess? source = argNode.GetAccessValue("source");
                     if (defineNode is not null)
                         source?.SetPropertyValue<EntrySource, FuncCall>(
-                            FuncCallHelper.Build($"{NS_SYSTEM_SCHEMA_REFLECT_FUNC}.getaccessentries", "@args", $"@exps.{ARRAY_PREVIOUS}", true, NODE_SELF),
+                            replace,
                             defineNode,
                             null);
                     source?.SetPropertyValue<AccessEntryConsumer, FuncCall>(
@@ -471,7 +473,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
     {
         if (!FullMode || Context is not SchemaContext ctx) return;
 
-        IValueAccess? defineNode = FindDefineNode();
+        (IValueAccess? defineNode, FuncCall? replace) = FindDefineNode();
         int colIdx = -1;
         for (int i = 0; i < _args.Count; i++)
         {
@@ -514,7 +516,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
             if (defineNode is not null)
                 source?.SetPropertyValue<EntrySource, FuncCall>(
                     selectable
-                        ? FuncCallHelper.Build($"{NS_SYSTEM_SCHEMA_REFLECT_FUNC}.getaccessentries", "@args", $"@exps.{ARRAY_PREVIOUS}", true, NODE_SELF)
+                        ? replace
                         : null,
                     defineNode,
                     null);
@@ -550,12 +552,46 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         arg.AttachRelations([info]);
     }
 
-    private IValueAccess? FindDefineNode()
+    private (IValueAccess?, FuncCall?) FindDefineNode()
     {
         IValueAccess? node = this;
-        while (node is not null && !(node.Type?.Name.Equals($"{NS_SYSTEM_SCHEMA_FUNC}.schema", StringComparison.OrdinalIgnoreCase) ?? false))
+        while (node is not null && !(node.GetProperty<EntrySourceProvider>() is { HasValue: true }))
             node = node.Parent;
-        return node;
+        FuncCall? call = node?.GetProperty<EntrySourceProvider>()?.Value;
+        if (call != null && !string.IsNullOrWhiteSpace(call.Func))
+        {
+            var funcType = (Context as SchemaContext)?.GetNodeTypeAsync<FunctionType>(call.Func).ConfigureAwait(false).GetAwaiter().GetResult();
+            if (funcType is not null && funcType.Args.Any(a => a.GetProperty<CollectionAccess>()?.Value == true))
+            {
+                call = new FuncCall
+                {
+                    Mode = call.Mode,
+                    Func = call.Func,
+                    Args = call.Args.Select((a, i) =>
+                    {
+                        var argType = funcType.Args.ElementAtOrDefault(i);
+                        if (argType is not null && argType.GetProperty<CollectionAccess>()?.Value == true)
+                        {
+                            return new CallArg
+                            {
+                                Value = true,
+                                SourceType = a.SourceType,
+                                Type = a.Type,
+                            };
+                        }
+                        return new CallArg
+                        {
+                            Value = a.Value,
+                            SourceType = a.SourceType,
+                            Type = a.Type,
+                        };
+                    }).ToArray()
+                };
+            }
+            else
+                call = null;
+        }
+        return (node, call);
     }
 
     private static string GetArgName(FunctionNodeArgument arg)

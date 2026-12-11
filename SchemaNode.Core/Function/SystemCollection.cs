@@ -62,6 +62,29 @@ public static class SystemCollection
     }
 
     /// <summary>
+    /// Add item to the array
+    /// </summary>
+    public static T[] add<T>(IEnumerable<T> array, T value, int? pos = null)
+    {
+        if (SystemLogic.isempty(value)) return array.ToArray();
+        if (pos is null)
+            return array.Append(value).ToArray();
+        List<T> items = array.ToList();
+        if (pos <= 0) return items.Prepend(value).ToArray();
+        if (pos >= items.Count) return items.Append(value).ToArray();
+        items.Insert(pos.Value, value);
+        return items.ToArray();
+    }
+
+    /// <summary>
+    /// Add the items at the end of the array
+    /// </summary>
+    public static T[] addrange<T>(IEnumerable<T> array, IEnumerable<T>? other = null)
+    {
+        return other != null ? array.Concat(other).ToArray() : array.ToArray();
+    }
+
+    /// <summary>
     /// Gets the field value from the object
     /// </summary>
     [Relation<EntrySource, Assign>($"{nameof(field)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Reflect.Type.getaccessentries)}", $"@{nameof(obj)}.{nameof(CallArg.SourceType)}", NODE_SELF)]
@@ -140,93 +163,6 @@ public static class SystemCollection
         node.AddRange(obj.Take(count));
         return node;
     }
-
-    #region Compare
-
-    /// <summary>
-    /// Check if the field value equals to the given value
-    /// </summary>
-    public static async Task<bool> fieldeq<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T: IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result ==  null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) == 0;
-    }
-
-    /// <summary>
-    /// system.logic.neq
-    /// </summary>
-    [Meta<Logic>(LogicType.NotEqual)]
-    public static async Task<bool> fieldneq<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T : IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result == null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) != 0;
-    }
-
-    /// <summary>
-    /// system.logic.ge
-    /// </summary>
-    [Meta<Logic>(LogicType.GreaterEqual)]
-    public static async Task<bool> fieldge<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T : IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result == null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) >= 0;
-    }
-
-    /// <summary>
-    /// system.logic.gt
-    /// </summary>
-    [Meta<Logic>(LogicType.GreaterThan)]
-    public static async Task<bool> fieldgt<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T : IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result == null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) > 0;
-    }
-
-    /// <summary>
-    /// system.logic.le
-    /// </summary>
-    [Meta<Logic>(LogicType.LessEqual)]
-    public static async Task<bool> fieldle<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T : IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result == null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) <= 0;
-    }
-
-    /// <summary>
-    /// system.logic.lt
-    /// </summary>
-    [Meta<Logic>(LogicType.LessThan)]
-    public static async Task<bool> fieldlt<T>(SchemaContext context,
-        IValueAccess obj,
-        string field,
-        T value) where T : IComparable
-    {
-        IValueAccess? result = await GetFieldNode(context, obj, field).ConfigureAwait(false);
-        if (result == null || result.IsEmpty) return false;
-        return value.CompareTo(result.GetValue<T>()) < 0;
-    }
-
-    #endregion
 
     /// <summary>
     /// Gets the field node from object

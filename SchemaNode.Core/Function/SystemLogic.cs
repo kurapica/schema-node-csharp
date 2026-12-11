@@ -34,19 +34,19 @@ public static class SystemLogic
     /// system.logic.and
     /// </summary>
     [Meta<Logic>(LogicType.AndAlso)]
-    public static bool and([Meta<Default>(false)] bool a, [Meta<Default>(false)] bool b) => a && b;
+    public static bool and(bool a, bool b) => a && b;
 
     /// <summary>
     /// system.logic.or
     /// </summary>
     [Meta<Logic>(LogicType.OrElse)]
-    public static bool or([Meta<Default>(false)] bool a, [Meta<Default>(false)] bool b) => a || b;
+    public static bool or(bool a, bool b) => a || b;
 
     /// <summary>
     /// system.logic.not
     /// </summary>
     [Meta<Logic>(LogicType.Not)]
-    public static bool not([Meta<Default>(false)] bool a) => !a;
+    public static bool not(bool a) => !a;
 
     /// <summary>
     /// system.logic.between
@@ -57,7 +57,7 @@ public static class SystemLogic
     /// <summary>
     /// system.logic.cond
     /// </summary>
-    public static T cond<T>([Meta<Default>(false)] bool cond, T trueValue, T falseValue) => cond ? trueValue : falseValue;
+    public static T cond<T>(bool cond, T trueValue, T falseValue) => cond ? trueValue : falseValue;
 
     /// <summary>
     /// system.logic.isnull

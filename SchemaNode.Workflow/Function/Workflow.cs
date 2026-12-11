@@ -2,6 +2,7 @@
 using SchemaNode.Context;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Function;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
 using SchemaNode.Struct;
@@ -64,6 +65,7 @@ public static class SystemReflectWorkflow
         FuncArg[]? args,
         WorkflowStepSchema[]? steps,
         string[]? previous = null,
+        [Meta<CollectionAccess>(true)] bool? isCollection = null,
         string? path = null,
         [Meta<EntryRoot>(true)] string? root = null)
     {
@@ -83,7 +85,7 @@ public static class SystemReflectWorkflow
                 if (string.IsNullOrWhiteSpace(arg.Name) || string.IsNullOrWhiteSpace(arg.Type)) continue;
                 var fieldType = await context.GetNodeTypeAsync<IValueTypeAccess>(arg.Type).ConfigureAwait(false);
                 if (fieldType == null) continue;
-                var entry = new Entry<string> { Value = arg.Name, HasChildren = (fieldType is not Runtime.ArrayType) && fieldType.HasAccessEntries };
+                var entry = new Entry<string> { Value = arg.Name, HasChildren = (isCollection == true || fieldType is not Runtime.ArrayType) && fieldType.HasAccessEntries };
                 entry.SetProperty<Display, LocaleString>(arg.GetProperty<Display>()?.Value ?? arg.Name);
                 first.Add(entry);
                 if (curr == null && !string.IsNullOrWhiteSpace(path) &&
@@ -91,6 +93,8 @@ public static class SystemReflectWorkflow
                      path.StartsWith($"{arg.Name}.", StringComparison.OrdinalIgnoreCase)))
                 {
                     valueType = fieldType;
+                    if (isCollection == true && valueType is Runtime.ArrayType ar)
+                        valueType = ar.Element;
                     curr = entry;
                 }
             }
@@ -113,7 +117,7 @@ public static class SystemReflectWorkflow
                 var workflowType = await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(node.Type).ConfigureAwait(false);
                 if (workflowType?.Payload == null) continue;
 
-                var entry = new Entry<string> { Value = node.Name, HasChildren = workflowType.Payload is not Runtime.ArrayType && workflowType.Payload.HasAccessEntries };
+                var entry = new Entry<string> { Value = node.Name, HasChildren = (isCollection == true || workflowType.Payload is not Runtime.ArrayType) && workflowType.Payload.HasAccessEntries };
                 entry.SetProperty<Display, LocaleString>(node.GetProperty<Display>()?.Value ?? node.Name);
                 first.Add(entry);
 
@@ -122,6 +126,8 @@ public static class SystemReflectWorkflow
                      path.StartsWith($"{node.Name}.", StringComparison.OrdinalIgnoreCase)))
                 {
                     valueType = workflowType.Payload;
+                    if (isCollection == true && valueType is Runtime.ArrayType ar)
+                        valueType = ar.Element;
                     curr = entry;
                 }
             }
@@ -189,9 +195,24 @@ public static class SystemReflectWorkflow
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         string[] paths = path.Split('.', 2, StringSplitOptions.RemoveEmptyEntries);
-        var type = args?.FirstOrDefault(f => f.Name.Equals(paths[0], StringComparison.OrdinalIgnoreCase))?.Type
-            ?? steps?.FirstOrDefault(f => f.Name.Equals(paths[0], StringComparison.OrdinalIgnoreCase))?.Type;
-        var workflowType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(type).ConfigureAwait(false) : null;
-        return paths.Length > 1 ? workflowType?.Payload?.GetAccessValueType(paths[1])?.Name : workflowType?.Payload?.Name;
+        Runtime.ValueType? valueType = null;
+
+        var type = args?.FirstOrDefault(f => f.Name.Equals(paths[0], StringComparison.OrdinalIgnoreCase))?.Type;
+        if (type is not null)
+        {
+            valueType = await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false);
+        }
+        else
+        {
+            type = steps?.FirstOrDefault(f => f.Name.Equals(paths[0], StringComparison.OrdinalIgnoreCase))?.Type;
+            valueType = !string.IsNullOrWhiteSpace(type) ? (await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(type).ConfigureAwait(false))?.Payload : null;
+        }
+        if (valueType is null) return null;
+        for (int i = 1; i < paths.Length; i++)
+        {
+            if (valueType is Runtime.ArrayType ar) valueType = ar.Element;
+            valueType = valueType?.GetAccessValueType(paths[i]) as Runtime.ValueType;
+        }
+        return valueType?.Name;
     }
 }

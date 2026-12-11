@@ -3,6 +3,7 @@ using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Function;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
 using SchemaNode.Struct;
@@ -58,10 +59,9 @@ public static class Function
     public static async Task<List<EntryAccess<string>>> getaccessentries(SchemaContext context,
         FuncArg[]? args,
         FuncExp[]? exps,
-        bool? isCollection = null,
+        [Meta<CollectionAccess>(true)]bool? isCollection = null,
         string? path = null,
-        [Meta<EntryRoot>(true)] string? root = null
-        )
+        [Meta<EntryRoot>(true)] string? root = null)
     {
         if (!string.IsNullOrWhiteSpace(root) && !string.IsNullOrWhiteSpace(path) && !path.Equals(root, StringComparison.OrdinalIgnoreCase) && !path.StartsWith($"{root}.", StringComparison.OrdinalIgnoreCase))
             return []; // not access-able

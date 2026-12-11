@@ -171,6 +171,8 @@ public sealed class StructFieldDefine;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_STRUCT}.fielddefineprop")]
 [Meta<Unpack>(true)]
+[Relation<Visible, Call>($"{nameof(FieldDefine)}.{nameof(Init)}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Function.Reflect.Type.isnodekind)}", $"@{nameof(Type)}", false, NODE_KIND_STRING, NODE_KIND_INT, NODE_KIND_DECIMAL, NODE_KIND_DATE)]
+[Relation<Default, Call>($"{nameof(FieldDefine)}.{nameof(Init)}.{nameof(FuncCall.Return)}", $"{NS_SYSTEM_INTRINSIC}.{nameof(SystemIntrinsic.assign)}", $"@{nameof(Type)}")]
 public sealed class FieldDefine: Property<StructFieldDefine>;
 
 /// <summary>
