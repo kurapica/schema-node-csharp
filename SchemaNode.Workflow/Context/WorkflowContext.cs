@@ -25,6 +25,7 @@ public class WorkflowContext: SchemaContext
     private readonly IServiceScope _scope;
     private readonly IWorkflowScheduler _scheduler;
     private readonly ConcurrentDictionary<string, WorkflowState> _states = [];
+    private readonly CancellationTokenSource _lifetime = new();
     private IValueAccess[]? _args = null;
     private Subject<WorkflowLog>? _stepNotify;
 
@@ -70,6 +71,11 @@ public class WorkflowContext: SchemaContext
     /// The entry workflow node
     /// </summary>
     public BaseWorkflow? EntryWorkflow => _workflow;
+
+    /// <summary>
+    /// The token cancelled when the workflow context is terminated
+    /// </summary>
+    internal CancellationToken CancellationToken => _lifetime.Token;
 
     #endregion
 
@@ -467,7 +473,7 @@ public class WorkflowContext: SchemaContext
         LogWorkflow(workflow);
 
         // schedule the workflow context for next processing
-        if (!init) _scheduler.Schedule(this); 
+        if (!init && workflow is not IWorkflowReturn) _scheduler.Schedule(this); 
         
         // save
         Persistence();
@@ -511,7 +517,10 @@ public class WorkflowContext: SchemaContext
         // Log
         LogWorkflow(workflow);
         LogError($"[WorkflowContext]{Id} Error [BaseWorkflow] {name} [Exception] {exception}");
-        
+
+        // schedule the workflow context for processing, so the failed branch is terminated
+        _scheduler.Schedule(this);
+
         // save
         Persistence();
     }
@@ -562,6 +571,31 @@ public class WorkflowContext: SchemaContext
             }
 
             ResetWorkflowState(newWorkflow);
+
+            // done previous
+            void DonePreviousState(BaseWorkflow wf)
+            {
+                if (wf.Previous is { Length: > 0})
+                {
+                    foreach(var p in wf.Previous)
+                    {
+                        if (_states.TryGetValue(p.Name, out WorkflowState? s))
+                        {
+                            if (s.Status == WorkflowStatus.Waiting) {
+                                s.Status = WorkflowStatus.Done;
+                                DonePreviousState(p);
+                            }
+                        }
+                        else
+                        {
+                            var state = GetOrCreateWorkflowState(p);
+                            state.Status = WorkflowStatus.Done;
+                            DonePreviousState(p);
+                        }
+                    }
+                }
+            }
+            DonePreviousState(newWorkflow);
         }
 
         // call back
@@ -607,7 +641,8 @@ public class WorkflowContext: SchemaContext
         {
             foreach (var next in workflow.Next)
             {
-                Terminate(next.Name, true);
+                if (next.Previous is { Length: > 0 } && next.Previous.All(p => GetWorkflowStatus(p) == WorkflowStatus.Terminated))
+                    Terminate(next.Name, true);
             }
         }
 
@@ -656,11 +691,34 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public IValueAccess? GetWorkflowPayload()
     {
-        if (WorkflowType?.Payload is null || _workflow is null) return null;
+        if (_workflow is null) return null;
+
+        // a done return node defines the workflow result and takes precedence over the terminal nodes
+        if (TryGetDoneReturnPayload(out IValueAccess? returned)) return returned;
+
+        if (WorkflowType?.Payload is null) return null;
         foreach (var v in GetFinalPayload(_workflow))
             if (v.Type.IsAssignableTo(WorkflowType.Payload))
                 return v;
         return null;
+    }
+
+    /// <summary>
+    /// Finds the payload of a done return node, the return node ends the workflow early
+    /// </summary>
+    bool TryGetDoneReturnPayload(out IValueAccess? payload)
+    {
+        payload = null;
+        if (_workflow == null) return false;
+
+        foreach ((string name, WorkflowState state) in _states)
+        {
+            if (state.Status != WorkflowStatus.Done) continue;
+            if (_workflow.FindByName(name) is not IWorkflowReturn || state.Payload == null || state.Payload.IsEmpty) continue;
+            payload = state.Payload;
+            return true;
+        }
+        return false;
     }
     
     /// <summary>
@@ -674,7 +732,7 @@ public class WorkflowContext: SchemaContext
         try
         {
             if (_workflow == null) return;
-            
+
             // Find the next workflow nodes to process
             var next = GetNextWorkflowToProcess(_workflow);
             if (next == null)
@@ -723,7 +781,7 @@ public class WorkflowContext: SchemaContext
     /// <summary>
     /// Terminate the workflow context in background, the process lock guarantees the current process is not disposed halfway
     /// </summary>
-    void TerminateBackground()
+    internal void TerminateBackground()
     {
         Task.Run(async () =>
         {
@@ -755,6 +813,15 @@ public class WorkflowContext: SchemaContext
     /// </summary>
     public async Task TerminateAsync()
     {
+        try
+        {
+            _lifetime.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the context is already terminated
+        }
+
         LogInformation($"[WorkflowContext]{Id} Terminated");
         
         foreach ((string name, WorkflowState value) in _states)
@@ -848,6 +915,8 @@ public class WorkflowContext: SchemaContext
         _stepNotify?.Dispose();
         _stepNotify = null;
         _workflow = null;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _scope.Dispose();
     }
 
@@ -1013,12 +1082,9 @@ public class WorkflowContext: SchemaContext
         if (state.Status == WorkflowStatus.Waiting)
         {
             // check previous
-            if (workflow.Previous != null && 
-                workflow.Previous.Select(prev => GetOrCreateWorkflowState(prev))
-                    .Any(prevState => prevState.Status != WorkflowStatus.Done))
-            {
+            var prevs = workflow.Previous != null ? workflow.Previous.Select(prev => GetOrCreateWorkflowState(prev)).ToArray() : null;
+            if (prevs is { Length: > 0 } && !(prevs.Any(p => p.Status == WorkflowStatus.Done) && prevs.All(p => p.Status == WorkflowStatus.Done || p.Status == WorkflowStatus.Terminated)))
                 return null; // previous not done yet
-            }
             
             return (workflow, state);
         }
@@ -1104,6 +1170,19 @@ public class WorkflowContext: SchemaContext
     }
     
     WorkflowState GetOrCreateWorkflowState(BaseWorkflow workflow) => GetOrCreateWorkflowState(workflow.Name);
+
+    /// <summary>
+    /// Re-schedule the workflow context for processing, used by nodes completed asynchronously
+    /// </summary>
+    internal void Reschedule() => _scheduler.Schedule(this);
+
+    /// <summary>
+    /// Whether the workflow node is still running in this context
+    /// </summary>
+    internal bool IsWorkflowRunning(BaseWorkflow workflow)
+        => _workflow != null
+           && _states.TryGetValue(workflow.Name, out WorkflowState? state)
+           && state.Status == WorkflowStatus.Running;
 
     private readonly SemaphoreSlim _processLock = new(1,1);
     

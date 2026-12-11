@@ -15,6 +15,12 @@ public enum SchemaChatProvider
     Ollama,
 
     /// <summary>
+    /// DeepSeek through its OpenAI compatible API. The default endpoint is
+    /// <c>https://api.deepseek.com</c>; <see cref="SchemaChatOptions.Endpoint"/> may override it.
+    /// </summary>
+    DeepSeek,
+
+    /// <summary>
     /// Deterministic in-process provider used when no model is available. It returns a valid
     /// NodeSchema payload for schema change requests so the editor flow can be exercised.
     /// </summary>
@@ -36,7 +42,11 @@ public class SchemaChatOptions
     /// <summary>The model identifier (or Azure deployment name).</summary>
     public string ModelId { get; set; } = "gpt-4.1-mini";
 
-    /// <summary>The provider API key. Not used by <see cref="SchemaChatProvider.Ollama"/>.</summary>
+    /// <summary>
+    /// The provider API key. Required by <see cref="SchemaChatProvider.OpenAI"/>,
+    /// <see cref="SchemaChatProvider.AzureOpenAI"/> and <see cref="SchemaChatProvider.DeepSeek"/>;
+    /// not used by <see cref="SchemaChatProvider.Ollama"/>.
+    /// </summary>
     public string? ApiKey { get; set; }
 
     /// <summary>
@@ -45,6 +55,7 @@ public class SchemaChatOptions
     ///   <item><b>OpenAI</b>: overrides the default <c>https://api.openai.com/v1</c> endpoint.</item>
     ///   <item><b>AzureOpenAI</b>: required resource endpoint.</item>
     ///   <item><b>Ollama</b>: base URL, defaults to <c>http://localhost:11434</c>.</item>
+    ///   <item><b>DeepSeek</b>: base URL, defaults to <c>https://api.deepseek.com</c>; <c>/v1</c> is appended when missing.</item>
     /// </list>
     /// </summary>
     public string? Endpoint { get; set; }
@@ -63,6 +74,13 @@ public class SchemaChatOptions
 
     /// <summary>Maximum number of tool invocation rounds for one user message.</summary>
     public int MaxIterationsPerRequest { get; set; } = 8;
+
+    /// <summary>
+    /// Maximum number of times the same workflow may be re-entered through explicit AI node tool
+    /// calls in one call chain. An AI node can name its own hosting workflow as a tool to recurse;
+    /// this bound stops runaway recursion. Values below 1 are treated as 1.
+    /// </summary>
+    public int MaxToolRecursionDepth { get; set; } = 10;
 
     /// <summary>Maximum time in seconds for one assistant turn. Zero disables the timeout.</summary>
     public int RequestTimeoutSeconds { get; set; } = 120;
@@ -94,9 +112,10 @@ public class SchemaChatOptions
 
     /// <summary>
     /// Public workflow type names exposed to every conversation as tools. A chat request can add
-    /// more workflows; the two lists are merged and deduplicated. Every tool runs its workflow
-    /// through <c>WorkflowType.ProcessWorkflowAsync</c>; a plain function is wrapped by a workflow
-    /// that contains a single call node. The list is empty by default.
+    /// more workflows; the lists are merged and deduplicated. The built-in introspection tools
+    /// (<c>system.schema.introspection.*</c>) are always exposed as well. Every tool runs its
+    /// workflow through <c>WorkflowType.ProcessWorkflowAsync</c>; a plain function is wrapped by a
+    /// workflow that contains a single call node. The list is empty by default.
     /// </summary>
     public string[] ToolWorkflows { get; set; } = [];
 }

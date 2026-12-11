@@ -3,11 +3,13 @@ using SchemaNode.Context;
 using SchemaNode.Enum.Workflow;
 using SchemaNode.Event;
 using SchemaNode.Function;
+using SchemaNode.Property;
 using SchemaNode.Schema;
 using SchemaNode.Schema.Provider;
 using SchemaNode.Service;
 using SchemaNode.UnitTest.Base;
 using SchemaNode.Workflow;
+using SchemaNode.WorkflowNode;
 using System.Text.Json.Nodes;
 using static SchemaNode.Utility.WorkflowConstant;
 using WorkflowRuntimeType = SchemaNode.Runtime.WorkflowType;
@@ -208,6 +210,53 @@ public class WorkflowRegressionTest : AppTestBase
         Assert.IsFalse(string.IsNullOrEmpty(entries.Error), "A workflow must have exactly one entry node.");
     }
 
+    [TestMethod]
+    public async Task ReturnNode_SetsWorkflowPayloadAndTerminatesEarly()
+    {
+        WorkflowRuntimeType workflow = await SaveWorkflowAsync("returning",
+            new WorkflowStepSchema { Name = "start", Type = DelayType, Args = [DelayArg(0)] },
+            new WorkflowStepSchema
+            {
+                Name = "result",
+                Type = "system.workflow.control.return<system.string>",
+                Payload = "system.string",
+                Args = [new CallArg { Value = JsonValue.Create("done") }],
+                Previous = ["start"],
+            },
+            new WorkflowStepSchema { Name = "after", Type = DelayType, Args = [DelayArg(0)], Previous = ["result"] });
+
+        List<WorkflowLog> logs = [];
+        WorkflowContext? context = await workflow.ProcessWorkflowAsync(Context, log =>
+        {
+            lock (logs) logs.Add(log);
+        });
+        Assert.IsNotNull(context, "The workflow should be started.");
+
+        try
+        {
+            Assert.IsTrue(await WaitUntilAsync(() =>
+            {
+                lock (logs) return logs.Any(l => l.Step is null);
+            }), "The return node should terminate the workflow.");
+
+            WorkflowLog? terminal;
+            lock (logs) terminal = logs.LastOrDefault(l => l.Step is null);
+
+            Assert.AreEqual("done", terminal?.Payload?.ToString(),
+                "The payload of the done return node should be the workflow result.");
+            Assert.AreEqual(WorkflowStatus.Done, context.GetWorkflowStatus("result"),
+                "The return node should be done before the workflow is terminated.");
+
+            lock (logs)
+                Assert.IsFalse(logs.Any(l => l.Step?.Name == "after"),
+                    "Nodes after the return node must not be processed.");
+        }
+        finally
+        {
+            await context.TerminateAsync();
+        }
+    }
+
     private const string DelayType = "system.workflow.control.delay";
 
     private static CallArg DelayArg(long duration) => new() { Value = JsonValue.Create(duration) };
@@ -270,4 +319,133 @@ public class WorkflowRegressionTest : AppTestBase
     /// A generic event, used to ensure the open generic definition still matches.
     /// </summary>
     public class GenericTestEvent<T> : BaseEvent;
+}
+
+/// <summary>
+/// A recursive sub workflow call must not keep a scheduler worker while the child runs, otherwise
+/// the recursion deadlocks as soon as its depth reaches the fixed worker count.
+/// </summary>
+[TestClass]
+public class WorkflowProcessRecursionTest : AppTestBase
+{
+    /// <inheritdoc />
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddAppSchemaAssemblies(typeof(BaseWorkflow).Assembly);
+
+        // a single worker: the old blocking process node would never let the sub workflow start
+        services.AddSingleton<IWorkflowScheduler>(_ => new DefaultWorkflowScheduler(1));
+    }
+
+    [TestMethod]
+    public async Task Process_RecursiveSubWorkflow_CompletesWithSingleWorker()
+    {
+        const int depth = 4;
+
+        WorkflowStepSchema decide = new()
+        {
+            Name = "decide",
+            Type = "system.workflow.call<system.bool>",
+        };
+        decide.SetProperty<CallProperty, FuncCall>(new FuncCall
+        {
+            Func = "system.logic.gt",
+            Args =
+            [
+                new CallArg { Type = "system.int", Source = "depth" },
+                new CallArg { Type = "system.int", Value = JsonValue.Create(0) },
+            ],
+        });
+
+        WorkflowStepSchema ifstop = new()
+        {
+            Name = "ifstop",
+            Type = "system.workflow.control.break",
+            Previous = ["decide"],
+            Args =
+            [
+                new CallArg { Type = "system.bool", Source = "decide" },
+                new CallArg { Type = "system.bool", Value = JsonValue.Create(false) },
+            ],
+        };
+
+        WorkflowStepSchema decdepth = new()
+        {
+            Name = "decdepth",
+            Type = "system.workflow.call<system.int>",
+            Previous = ["ifstop"],
+        };
+        decdepth.SetProperty<CallProperty, FuncCall>(new FuncCall
+        {
+            Func = "system.math.subtract",
+            Args =
+            [
+                new CallArg { Type = "system.int", Source = "depth" },
+                new CallArg { Type = "system.int", Value = JsonValue.Create(1) },
+            ],
+        });
+
+        WorkflowStepSchema recur = new()
+        {
+            Name = "recur",
+            Type = "system.workflow.process<system.string>",
+            Previous = ["decdepth"],
+        };
+        recur.SetProperty<ProcessProperty, WorkflowCall>(new WorkflowCall
+        {
+            Workflow = "test.recursive",
+            Payload = "system.string",
+            Args = [new CallArg { Type = "system.int", Source = "decdepth" }],
+        });
+
+        WorkflowStepSchema done = new()
+        {
+            Name = "done",
+            Type = "system.workflow.control.return<system.string>",
+            Previous = ["recur"],
+            Args = [new CallArg { Type = "system.string", Value = JsonValue.Create("ok") }],
+        };
+
+        NodeSchema schema = new()
+        {
+            Namespace = "test",
+            Name = "recursive",
+            Kind = NODE_KIND_WORKFLOW,
+        };
+        schema.SetProperty<WorkflowProperty, WorkflowSchema>(new WorkflowSchema
+        {
+            Payload = "system.string",
+            Args = [new FuncArg { Name = "depth", Type = "system.int" }],
+            Steps = [decide, ifstop, decdepth, recur, done],
+        });
+
+        Assert.IsTrue(await Context.SaveSchemaAsync(schema), "The recursive workflow definition should be saved.");
+
+        WorkflowRuntimeType? workflow = await Context.GetNodeTypeAsync<WorkflowRuntimeType>(schema.FullName);
+        Assert.IsNotNull(workflow, "The recursive workflow should be loaded as a workflow type.");
+        Assert.IsNull(workflow.Error, workflow.Error);
+
+        TaskCompletionSource<WorkflowLog> terminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorkflowContext? context = await workflow.ProcessWorkflowAsync(Context, [JsonValue.Create(depth)], log =>
+        {
+            if (log.Step is null) terminal.TrySetResult(log);
+        });
+        Assert.IsNotNull(context, "The recursive workflow should be started.");
+
+        try
+        {
+            Assert.AreSame(terminal.Task, await Task.WhenAny(terminal.Task, Task.Delay(30000)),
+                "The recursive sub workflow should finish instead of starving the scheduler.");
+
+            WorkflowLog result = await terminal.Task;
+            Assert.IsNull(result.Message, "The recursive workflow should finish without an error.");
+            Assert.AreEqual("ok", result.Payload?.ToString());
+        }
+        finally
+        {
+            if (context.GetWorkflowStatus() != WorkflowStatus.Terminated)
+                await context.TerminateAsync();
+        }
+    }
 }

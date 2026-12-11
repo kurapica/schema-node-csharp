@@ -15,6 +15,7 @@ using RuntimeStructType = SchemaNode.Runtime.StructType;
 using SchemaNode.Relation;
 using System.Text.Json.Nodes;
 using SchemaNode.Function;
+using SchemaNode.Context;
 
 namespace SchemaNode.Schema;
 
@@ -106,6 +107,15 @@ public sealed class StructProperty : Property<StructSchema>
         SetValue(selfStruct);
         return true;
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_STRUCT) as StructSchema;
+        intro!.Fields = intro.Fields.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_STRUCT_FIELD) as StructFieldSchema ?? p).ToArray();
+        return intro.ToJsonNode();
+    }
 }
 
 /// <summary>
@@ -161,6 +171,8 @@ public sealed class StructFieldDefine;
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_STRUCT}.fielddefineprop")]
 [Meta<Unpack>(true)]
+[Relation<Visible, Call>($"{nameof(FieldDefine)}.{nameof(Init)}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Function.Reflect.Type.isnodekind)}", $"@{nameof(Type)}", false, NODE_KIND_STRING, NODE_KIND_INT, NODE_KIND_DECIMAL, NODE_KIND_DATE)]
+[Relation<Default, Call>($"{nameof(FieldDefine)}.{nameof(Init)}.{nameof(FuncCall.Return)}", $"{NS_SYSTEM_INTRINSIC}.{nameof(SystemIntrinsic.assign)}", $"@{nameof(Type)}")]
 public sealed class FieldDefine: Property<StructFieldDefine>;
 
 /// <summary>

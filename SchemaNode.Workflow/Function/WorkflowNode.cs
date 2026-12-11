@@ -3,6 +3,7 @@ using SchemaNode.Context;
 using SchemaNode.Property.Workflow;
 using SchemaNode.Property.Core;
 using static SchemaNode.Utility.WorkflowConstant;
+using SchemaNode.Schema;
 
 namespace SchemaNode.Function;
 
@@ -52,10 +53,23 @@ public static class SystemReflectWorkflowNode
     }
 
     /// <summary>
+    /// The payload type of the workflow node is assiable to
+    /// </summary>
+    public static async Task<bool> isassignableto(SchemaContext context,
+        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflownode,
+        [Meta<SchemaType>(typeof(Schema.ValueType))] string? type)
+    {
+        var valueType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false) : null;
+        if (valueType is null) return true;
+        var workflowType = !string.IsNullOrWhiteSpace(workflownode) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflownode).ConfigureAwait(false) : null;
+        return workflowType?.Payload is { } payloadType && payloadType.IsAssignableTo(valueType);
+    }
+
+    /// <summary>
     /// Gets the workflownode payload type
     /// </summary>
     public static async Task<string?> getpayloadtype(SchemaContext context,
-        [Meta<SchemaType>(typeof(Schema.WorkflowNodeType))] string workflownode)
+        [Meta<SchemaType>(typeof(WorkflowNodeType))] string workflownode)
     {
         var workflowType = !string.IsNullOrWhiteSpace(workflownode) ? await context.GetNodeTypeAsync<Runtime.WorkflowNodeType>(workflownode).ConfigureAwait(false) : null;
         return workflowType?.Payload?.Name;

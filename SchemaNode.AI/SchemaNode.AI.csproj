@@ -29,4 +29,13 @@
     <Folder Include="Type\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Locale files are copied to the output directory (not embedded) so the prompt text can be
+         edited without rebuilding; Core's Locale loader reads them from {BaseDirectory}/locale. -->
+    <None Update="locale\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

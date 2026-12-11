@@ -734,6 +734,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
         {
             bool isCall = mode == ApplyMode.Call;
             int arrayIdx = -1;
+            Type? arrayEleType = null;
 
             // Argument validation
             FunctionTypeSchema funcSchema = await context.VisitFunctionTypeAsync<TC>(this).ConfigureAwait(false);
@@ -789,50 +790,57 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 if (!isCall && arg.ValueType is not ArrayType &&
                     (argObj is JsonArray || argObj.GetType().IsArrayType()) && arrayIdx == -1)
                 {
-                    object[] maps = [];
-
-                    IEnumerable<object> values = argObj is System.Collections.IEnumerable list
-                        ? list.Cast<object>()
-                        : throw new Exception($"The {i + 1} argument must be provided and valid");
-                    int index = 0;
-                    foreach (object value in values)
+                    if (argObj is ArrayAccessNode) // lazy loading
                     {
-                        if (eleType != null)
+                        callArgs[i] = argObj;
+                    }
+                    else
+                    {
+                        List<object> maps = [];
+
+                        IEnumerable<object> values = argObj is System.Collections.IEnumerable list
+                            ? list.Cast<object>()
+                            : throw new Exception($"The {i + 1} argument must be provided and valid");
+                        foreach (object value in values)
                         {
-                            if (eleType.IsAssignableTo(typeof(IValueAccess)))
+                            if (eleType != null)
                             {
-                                var node = arg.ValueType.Create(context);
-                                if (!node.TrySetValue(value))
-                                    throw new Exception($"The {i + 1} argument must be provided and valid");
-                                maps[index++] = node;
+                                if (eleType.IsAssignableTo(typeof(IValueAccess)))
+                                {
+                                    var node = arg.ValueType.Create(context);
+                                    if (!node.TrySetValue(value))
+                                        throw new Exception($"The {i + 1} argument must be provided and valid");
+                                    maps.Add(node);
+                                }
+                                else
+                                {
+                                    // DataNode
+                                    if (value is IValueAccess dataNode)
+                                    {
+                                        maps.Add(dataNode.TryGetValue(eleType, out var o)
+                                            ? o!
+                                            : throw new Exception($"The {i + 1} argument must be provided and valid"));
+                                    }
+
+                                    // other
+                                    else
+                                    {
+                                        maps.Add(eleType.TryConvert(value, out var o)
+                                            ? o!
+                                            : throw new Exception($"The {i + 1} argument must be provided and valid"));
+                                    }
+                                }
                             }
                             else
                             {
-                                // DataNode
-                                if (value is IValueAccess dataNode)
-                                {
-                                    maps[index++] = dataNode.TryGetValue(eleType, out var o)
-                                        ? o!
-                                        : throw new Exception($"The {i + 1} argument must be provided and valid");
-                                }
-
-                                // other
-                                else
-                                {
-                                    maps[index++] = eleType.TryConvert(value, out var o)
-                                        ? o!
-                                        : throw new Exception($"The {i + 1} argument must be provided and valid");
-                                }
+                                maps.Add(value);
                             }
                         }
-                        else
-                        {
-                            maps[index++] = value;
-                        }
-                    }
 
-                    callArgs[i] = maps;
+                        callArgs[i] = maps.ToArray();
+                    }
                     arrayIdx = i;
+                    arrayEleType = eleType;
                 }
                 else if (eleType != null)
                 {
@@ -876,6 +884,16 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                     arrayIdx++;
             }
 
+            // Lazy array access yields nodes; custom compiled methods expect the declared value type
+            object? ConvertLazyArg(IValueAccess? value)
+            {
+                if (value is null || IsSystemCall || arrayEleType is null || arrayEleType.IsAssignableTo(typeof(IValueAccess)))
+                    return value;
+                return value.TryGetValue(arrayEleType, out var v)
+                    ? v
+                    : throw new Exception($"The {arrayIdx + 1} argument must be provided and valid");
+            }
+
             Delegate? method = !IsSystemCall 
                 ? await context.CompileFunctionTypeAsync<TC>(this).ConfigureAwait(false) ?? throw new Exception($"The function {Name} dynamic method compile failed") 
                 : null;
@@ -906,17 +924,18 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 {
                     result = await getResult().ConfigureAwait(false);
                 }
-                else if (arrayIdx >= 1)
+                else if (arrayIdx >= 0)
                 {
                     switch (mode)
                     {
                         case ApplyMode.Map:
                         {
                             List<object> results = [];
-                            object[] col = (callArgs[arrayIdx] as object[])!;
+                            bool isLazy = callArgs[arrayIdx] is ArrayAccessNode;
+                            IEnumerable<object> col = isLazy ? (ArrayAccessNode)callArgs[arrayIdx]! : (callArgs[arrayIdx] as object[])!;
                             foreach (var t in col)
                             {
-                                callArgs[arrayIdx] = t;
+                                callArgs[arrayIdx] = isLazy ? ConvertLazyArg(t as IValueAccess) : t;
                                 object? m = await getResult().ConfigureAwait(false);
                                 if (m != null) results.Add(m);
                             }
@@ -925,8 +944,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                             {
                                 if (results[0] is IValueAccess n)
                                 {
-                                    var arrayNode =
-                                        ((await context.GetArrayNodeTypeAsync(n.Type, token).ConfigureAwait(false))!.Create(context) as ArrayNode)!;
+                                    var arrayNode = ((await context.GetArrayNodeTypeAsync(n.Type, token).ConfigureAwait(false))!.Create(context) as ArrayNode)!;
                                     arrayNode.AddRange(results);
                                     result = arrayNode;
                                 }
@@ -946,13 +964,25 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         case ApplyMode.Filter:
                         {
                             List<object> results = [];
-                            object[] col = (callArgs[arrayIdx] as object[])!;
-                            foreach (var t in col)
+                            if (callArgs[arrayIdx] is ArrayAccessNode accessNode)
                             {
-                                callArgs[arrayIdx] = t;
-                                object? v = await getResult().ConfigureAwait(false);
-                                if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
-                                    results.Add(t);
+                                foreach (var t in accessNode.ArrayNode)
+                                {
+                                    callArgs[arrayIdx] = ConvertLazyArg(t.GetAccessValue(accessNode.ArrayAccess));
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                        results.Add(t);
+                                }
+                            }
+                            else
+                            {
+                                foreach (var t in (callArgs[arrayIdx] as object[])!)
+                                {
+                                    callArgs[arrayIdx] = t;
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                        results.Add(t);
+                                }
                             }
 
                             if (results.Count > 0)
@@ -979,16 +1009,18 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         }
                         case ApplyMode.Reduce:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
-                            int reduceIdx = arrayIdx == 1 ? 2 : 1;
+                            bool isLazy = callArgs[arrayIdx] is ArrayAccessNode;
+                            object[] col = isLazy ? ((ArrayAccessNode)callArgs[arrayIdx]!).ToArray() : (callArgs[arrayIdx] as object[])!;
+                            int firstArg = IsSystemCall ? 0 : 1; // custom calls receive the context first
+                            int reduceIdx = arrayIdx == firstArg ? arrayIdx + 1 : arrayIdx - 1;
                             object? reduce = callArgs[reduceIdx];
                             int startIndex = 0;
                             while (reduce is null)
-                                reduce = col.ElementAtOrDefault(startIndex++);
+                                reduce = isLazy ? ConvertLazyArg(col.ElementAtOrDefault(startIndex++) as IValueAccess) : col.ElementAtOrDefault(startIndex++);
 
                             for (int i = startIndex; i < col.Length; i++)
                             {
-                                callArgs[arrayIdx] = col[i];
+                                callArgs[arrayIdx] = isLazy ? ConvertLazyArg(col[i] as IValueAccess) : col[i];
                                 object? m = await getResult().ConfigureAwait(false);
                                 if (m != null) callArgs[reduceIdx] = m;
                             }
@@ -998,41 +1030,74 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         }
                         case ApplyMode.First:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
-                            foreach (object c in col)
+                            if (callArgs[arrayIdx] is ArrayAccessNode accessNode)
                             {
-                                callArgs[arrayIdx] = c;
-                                object? v = await getResult().ConfigureAwait(false);
-                                if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                foreach (var t in accessNode.ArrayNode)
                                 {
-                                    result = c;
-                                    break;
+                                    callArgs[arrayIdx] = ConvertLazyArg(t.GetAccessValue(accessNode.ArrayAccess));
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                    {
+                                        result = t;
+                                        break;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                foreach (object c in (callArgs[arrayIdx] as object[])!)
+                                {
+                                    callArgs[arrayIdx] = c;
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                    {
+                                        result = c;
+                                        break;
+                                    }
                                 }
                             }
                             break;
                         }
                         case ApplyMode.Last:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
-                            for(int i = col.Length - 1; i >= 0; i--)
+                            if (callArgs[arrayIdx] is ArrayAccessNode accessNode)
                             {
-                                callArgs[arrayIdx] = col[i];
-                                object? v = await getResult().ConfigureAwait(false);
-                                if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                for (int i = accessNode.ArrayNode.Count - 1; i >= 0; i--)
                                 {
-                                    result = col[i];
-                                    break;
+                                    IValueAccess? item = accessNode.ArrayNode[i] as IValueAccess;
+                                    callArgs[arrayIdx] = ConvertLazyArg(item?.GetAccessValue(accessNode.ArrayAccess));
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                    {
+                                        result = item;
+                                        break;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                object[] col = (callArgs[arrayIdx] as object[])!;
+                                for (int i = col.Length - 1; i >= 0; i--)
+                                {
+                                    callArgs[arrayIdx] = col[i];
+                                    object? v = await getResult().ConfigureAwait(false);
+                                    if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
+                                    {
+                                        result = col[i];
+                                        break;
+                                    }
                                 }
                             }
                             break;
                         }
                         case ApplyMode.Count:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
+                            bool isLazy = callArgs[arrayIdx] is ArrayAccessNode;
+                            IEnumerable<object> col = isLazy ? (ArrayAccessNode)callArgs[arrayIdx]! : (callArgs[arrayIdx] as object[])!;
                             int count = 0;
                             foreach(var c in col)
                             {
-                                callArgs[arrayIdx] = c;
+                                callArgs[arrayIdx] = isLazy ? ConvertLazyArg(c as IValueAccess) : c;
                                 object? v = await getResult().ConfigureAwait(false);
                                 if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
                                     count++;
@@ -1042,11 +1107,12 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         }
                         case ApplyMode.All:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
+                            bool isLazy = callArgs[arrayIdx] is ArrayAccessNode;
+                            IEnumerable<object> col = isLazy ? (ArrayAccessNode)callArgs[arrayIdx]! : (callArgs[arrayIdx] as object[])!;
                             bool all = true;
                             foreach(var c in col)
                             {
-                                callArgs[arrayIdx] = c;
+                                callArgs[arrayIdx] = isLazy ? ConvertLazyArg(c as IValueAccess) : c;
                                 object? v = await getResult().ConfigureAwait(false);
                                 if (!(v is bool and true || v is BoolNode bn && bn.GetValue<bool>()))
                                 {
@@ -1059,11 +1125,12 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         }
                         case ApplyMode.Any:
                         {
-                            object[] col = (callArgs[arrayIdx] as object[])!;
+                            bool isLazy = callArgs[arrayIdx] is ArrayAccessNode;
+                            IEnumerable<object> col = isLazy ? (ArrayAccessNode)callArgs[arrayIdx]! : (callArgs[arrayIdx] as object[])!;
                             bool any = false;
                             foreach(var c in col)
                             {
-                                callArgs[arrayIdx] = c;
+                                callArgs[arrayIdx] = isLazy ? ConvertLazyArg(c as IValueAccess) : c;
                                 object? v = await getResult().ConfigureAwait(false);
                                 if (v is bool and true || v is BoolNode bn && bn.GetValue<bool>())
                                 {

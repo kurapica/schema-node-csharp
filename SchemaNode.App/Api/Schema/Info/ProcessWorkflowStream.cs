@@ -37,7 +37,7 @@ public class ProcessWorkflowStreamApi : SchemaApi<ProcessWorkflowStreamRequest, 
         // Process workflow
         await foreach (var log in workflow.ProcessWorkflowStreamAsync(SchemaContext, request.Args?.Select(object? (p) => p).ToArray()).ConfigureAwait(false))
         {
-            var update = new ProcessWorkflowUpdate(log.ID, GetStepName(log), log.Status, log.Message, log.Payload is IValueAccess access ? access.GetValue<object>() : log.Payload);
+            var update = new ProcessWorkflowUpdate(log.ID, GetStepName(log), log.Status, log.Message, log.Payload?.ToJsonNode());
             yield return update.ToJson() + "\n";
         }
     }

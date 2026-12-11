@@ -230,12 +230,12 @@ public class SchemaContext(IServiceProvider services, ISchemaRuntime runtime): I
                             int index = generics.FindIndex(g => genericParam.Equals(g.Name, StringComparison.OrdinalIgnoreCase));
                             if (index >= 0)
                             {
-                                isTemplate = true;
                                 if (genericParams != null && index < genericParams.Count)
                                 {
                                     genParams.Add(genericParams[index]);
                                     continue;
                                 }
+                                isTemplate = true;
                             }
                         }
                         

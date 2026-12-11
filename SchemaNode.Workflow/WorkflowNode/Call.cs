@@ -25,6 +25,7 @@ public class Call<T>: BaseWorkflow,
 {
     private FunctionType? _function;
     private CallArg[]? _args;
+    private Enum.ApplyMode? _applyMode = null;
 
     public override async Task LoadAsync(SchemaContext context, WorkflowStepSchema schema, CancellationToken token = default)
     {
@@ -41,6 +42,7 @@ public class Call<T>: BaseWorkflow,
             return;
         }
         _args = call.Args;
+        _applyMode = call.Mode;
     }
 
     /// <summary>
@@ -56,10 +58,11 @@ public class Call<T>: BaseWorkflow,
     
         try
         {
-            SetPayload(context, await _function.CallAsync<IValueAccess>(context,
-                _args?.Select<CallArg, object?>(callArg => string.IsNullOrEmpty(callArg.Source)
-                    ? callArg.Value?.DeepClone()
-                    : context.GetWorkflowPayload(callArg.Source)).ToArray() ?? [], PayloadType?.Name).ConfigureAwait(false));
+            var args = _args?.Select<CallArg, object?>(callArg => string.IsNullOrEmpty(callArg.Source)
+                ? callArg.Value?.DeepClone()
+                : context.GetWorkflowPayload(callArg.Source)).ToArray() ?? [];
+            var result = await _function.CallAsync<object>(context, args, PayloadType?.Name, _applyMode ?? Enum.ApplyMode.Call).ConfigureAwait(false);
+            SetPayload(context, result);
         }
         catch (Exception e)
         {

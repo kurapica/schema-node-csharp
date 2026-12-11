@@ -1,6 +1,6 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using SchemaNode.AI.Options;
 using SchemaNode.AI.Runtime;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
@@ -10,14 +10,14 @@ using SchemaNode.Schema;
 using SchemaNode.Workflow;
 using static SchemaNode.Utility.WorkflowConstant;
 using static SchemaNode.AI.Utility.Constant;
-using ValueType = SchemaNode.Runtime.ValueType;
 
 namespace SchemaNode.AI.Workflow;
 
 /// <summary>
-/// A small schema generation agent: it takes configuration, prompts and upstream workflow data,
-/// and produces one validated payload of the declared target schema type. The model call is owned
-/// by the unified <see cref="AIChatRuntime"/>.
+/// A generic AI agent node: it takes configuration, prompts and upstream workflow data, calls the
+/// unified <see cref="AIChatRuntime"/> once, and stores the model output as its payload. The payload
+/// type comes from the workflow node configuration, which always selects a concrete type; the
+/// content itself is decided by the model and no target schema is generated or validated here.
 /// </summary>
 [Meta<Property.Workflow.WorkflowKind>(WORKFLOW_KIND_AI)]
 [Meta<SchemaType>(NS_SYSTEM_WORKFLOW_AI_NODE)]
@@ -26,8 +26,8 @@ public sealed class AIWorkflowNode<T>
     : BaseWorkflow, IWorkflowSettings<AIWorkflowSettings>, IWorkflowSession<AIWorkflowSession>, IWorkflowPayload<T>
 {
     private static readonly JsonSerializerOptions SettingsJson = new(JsonSerializerDefaults.Web);
+    private readonly object _logGate = new();
     private string? _settingsError;
-    private string? _target;
 
     /// <inheritdoc />
     public AIWorkflowSettings? Settings { get; set; }
@@ -35,8 +35,6 @@ public sealed class AIWorkflowNode<T>
     /// <inheritdoc />
     public override Task LoadAsync(SchemaContext context, WorkflowStepSchema schema, CancellationToken token = default)
     {
-        _target = schema.GetProperty<AITargetProperty>()?.Value?.Trim();
-
         if (schema.State is { } state)
         {
             try
@@ -55,78 +53,73 @@ public sealed class AIWorkflowNode<T>
     }
 
     /// <summary>
-    /// Generates and validates the value.
+    /// Streams the model answer into the workflow log and stores the accumulated answer as the node
+    /// payload. Text deltas, tool activity and nested tool workflow logs are forwarded as they
+    /// arrive so process-workflow-stream observes them in real time.
     /// </summary>
     /// <param name="context">The workflow context.</param>
     /// <param name="session">The node session, or null on the first call.</param>
     /// <param name="prompt">Optional text bound to the node's <c>prompt</c> argument.</param>
-    /// <param name="input">
-    /// Optional current workflow context object bound to the node's <c>input</c> argument.
-    /// Prompt sources of kind <c>Context</c> serialize this object.
-    /// </param>
     /// <returns>The updated session.</returns>
     public async Task<AIWorkflowSession?> ProcessAsync(
         WorkflowContext context,
-        AIWorkflowSession? session,
-        string? prompt = null,
-        JsonNode? input = null)
+        AIWorkflowSession? session)
     {
         session ??= new AIWorkflowSession();
         AIWorkflowSettings settings = Settings ?? new AIWorkflowSettings();
 
         if (_settingsError is not null)
         {
+            session.LastError = _settingsError;
             context.Error(this, $"The AI workflow settings are invalid: {_settingsError}");
-            return session;
-        }
-
-        string? targetName = _target;
-        if (string.IsNullOrWhiteSpace(targetName))
-        {
-            context.Error(this, "AI workflow requires the AI target property, for example 'test.minmax'.");
-            return session;
-        }
-
-        ValueType? targetType = await context.GetNodeTypeAsync<ValueType>(targetName).ConfigureAwait(false);
-        if (targetType is null)
-        {
-            context.Error(this, $"The AI workflow target schema type '{targetName}' could not be resolved.");
             return session;
         }
 
         AIChatRuntime? runtime = context.GetService<AIChatRuntime>();
         if (runtime is null)
         {
-            context.Error(
-                this,
-                "AI workflow requires a registered AIChatRuntime. " +
-                "Call AddSchemaChat or AddSchemaAiWorkflow on the host.");
+            const string message = "AI workflow requires a registered AIChatRuntime. "
+                + "Call AddSchemaChat or AddSchemaAiWorkflow on the host.";
+            session.LastError = message;
+            context.Error(this, message);
             return session;
         }
 
-        SchemaChatOptions aiOptions = context.GetService<SchemaChatOptions>() ?? new SchemaChatOptions();
-        int maxRetries = Math.Clamp(settings.MaxRetries ?? 3, 0, 10);
-        int maxMetadataChars = Math.Max(0, settings.MaxMetadataChars ?? 6000);
+        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings);
 
-        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings, prompt, input);
-        AIWorkflowRunResult result;
+        // Record this node's hosting workflow for the whole turn. The runtime hides it from the
+        // implicit public tools but lets this node name it explicitly to recurse, and the chain is
+        // copied into nested workflow contexts so the recursion bound applies to the whole call.
+        AIWorkflowCallChain? previousChain = context.GetContextItem<AIWorkflowCallChain>();
+        context.SetContextItem(new AIWorkflowCallChain(previousChain, context.WorkflowType?.Name));
+
+        AIChatRuntimeResult? result = null;
         try
         {
-            result = await AIWorkflowRunner.RunAsync(
-                context,
-                runtime,
-                aiOptions,
-                new AIWorkflowRunRequest
+            var request = new AIChatRuntimeRequest
+            {
+                Instruction = BuildInstruction(blocks),
+                SystemInstruction = settings.SystemPrompt,
+                Data = data,
+                // The runtime merges these with the built-in tools and the host options unless
+                // NoPublicTool is enabled, in which case only the tools above are used.
+                ToolWorkflows = settings.Tools ?? [],
+                NoPublicTool = settings.NoPublicTool,
+                JsonOutput = PayloadType is SchemaNode.Runtime.StructType or SchemaNode.Runtime.ArrayType,
+            };
+
+            await foreach (AIChatRuntimeUpdate update in runtime
+                               .StreamAsync(context, request, CancellationToken.None)
+                               .ConfigureAwait(false))
+            {
+                if (update is AIChatRuntimeCompleted completed)
                 {
-                    TargetType = targetType,
-                    MaxRetries = maxRetries,
-                    SystemPrompt = settings.SystemPrompt,
-                    Instruction = settings.Instruction,
-                    PromptBlocks = blocks,
-                    Data = data,
-                    MaxMetadataChars = maxMetadataChars,
-                },
-                CancellationToken.None).ConfigureAwait(false);
+                    result = completed.Result;
+                    continue;
+                }
+
+                LogRuntimeUpdate(context, update);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -134,23 +127,94 @@ public sealed class AIWorkflowNode<T>
             context.Error(this, $"AI workflow failed: {ex.Message}");
             return session;
         }
-
-        session.Attempts += result.CallCount;
-        if (result.Succeeded)
+        finally
         {
-            session.LastError = null;
-            if (ToJsonNode(result.Value) is { } payload)
-                context.LogWorkflow(this, payload);
-            context.Done(this, result.Value);
+            context.SetContextItem(previousChain);
+        }
+
+        if (result is null)
+        {
+            const string message = "The AI workflow returned no answer.";
+            session.LastError = message;
+            context.Error(this, message);
             return session;
         }
 
-        session.LastError = result.Error;
-        context.Error(
-            this,
-            $"AI generation failed after {result.CallCount} attempt(s). " +
-            $"Last validation error: {result.Error}");
+        if (!string.IsNullOrWhiteSpace(result.ErrorCode))
+        {
+            session.LastError = result.ErrorMessage ?? result.ErrorCode;
+            context.Error(this, $"AI workflow failed: {session.LastError}");
+            return session;
+        }
+
+        string text = result.Text.Trim();
+        if (text.Length == 0)
+        {
+            const string message = "The AI workflow returned no answer.";
+            session.LastError = message;
+            context.Error(this, message);
+            return session;
+        }
+
+        try
+        {
+            SetPayload(context, ToPayloadValue(text));
+            session.LastError = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            session.LastError = ex.GetBaseException().Message;
+            context.Error(this, $"AI workflow failed to set the payload: {session.LastError}");
+        }
+
         return session;
+    }
+
+    /// <summary>
+    /// Mirrors the AI runtime tool activity into the workflow log so process-workflow-stream can
+    /// observe the tool requests, their results and the workflow steps the tools execute.
+    /// </summary>
+    private void LogRuntimeUpdate(WorkflowContext context, AIChatRuntimeUpdate update)
+    {
+        lock (_logGate)
+        {
+            switch (update)
+            {
+                case AIChatRuntimeDelta delta:
+                    context.LogWorkflow(this, new JsonObject
+                    {
+                        ["phase"] = "text_delta",
+                        ["text"] = delta.Text,
+                    });
+                    break;
+
+                case AIChatRuntimeToolStarted started:
+                    context.LogWorkflow(this, new JsonObject
+                    {
+                        ["phase"] = "tool_request",
+                        ["tool"] = started.Tool,
+                        ["workflow"] = started.Workflow,
+                        ["arguments"] = started.Arguments?.DeepClone(),
+                    });
+                    break;
+
+                case AIChatRuntimeToolCompleted completed:
+                    JsonObject message = new()
+                    {
+                        ["phase"] = "tool_result",
+                        ["tool"] = completed.Tool,
+                    };
+                    if (!string.IsNullOrWhiteSpace(completed.Error))
+                        message["error"] = completed.Error;
+
+                    context.LogWorkflow(this, message, completed.Output);
+                    break;
+
+                case AIChatRuntimeWorkflowLog { Log.Step: not null } toolLog:
+                    context.LogWorkflow(this, inner: toolLog.Log);
+                    break;
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -158,17 +222,11 @@ public sealed class AIWorkflowNode<T>
 
     private static (List<string> Text, List<AIChatDataBlock> Data) BuildPromptBlocks(
         WorkflowContext context,
-        AIWorkflowSettings settings,
-        string? prompt,
-        JsonNode? input)
+        AIWorkflowSettings settings)
     {
         List<string> blocks = [];
         List<AIChatDataBlock> data = [];
 
-        if (!string.IsNullOrWhiteSpace(prompt))
-            blocks.Add("Call prompt:\n" + prompt.Trim());
-
-        bool hasContextSource = false;
         foreach (AIWorkflowPromptSource source in settings.Prompts ?? [])
         {
             switch (source.Kind)
@@ -178,19 +236,9 @@ public sealed class AIWorkflowNode<T>
                         blocks.Add(FormatBlock(source.Label ?? "Instruction", source.Text));
                     break;
 
-                case AIWorkflowPromptSourceKind.Context:
-                    hasContextSource = true;
-                    if (input is not null)
-                        data.Add(new AIChatDataBlock(source.Label ?? "input", input.DeepClone()));
-                    break;
-
                 case AIWorkflowPromptSourceKind.Payload:
-                    string sourceName = source.Node?.Trim() ?? string.Empty;
-                    if (sourceName.Length == 0) break;
-
-                    string path = source.Path?.Trim() ?? string.Empty;
-                    string access = path.Length == 0 ? sourceName : $"{sourceName}.{path}";
-                    IValueAccess? payload = context.GetWorkflowPayload(access);
+                    string access = source.Source?.Trim() ?? string.Empty;
+                    IValueAccess? payload = !string.IsNullOrWhiteSpace(access) ? context.GetWorkflowPayload(access) : null;
                     if (payload is null)
                     {
                         blocks.Add($"[payload '{access}' is unavailable]");
@@ -213,24 +261,35 @@ public sealed class AIWorkflowNode<T>
             }
         }
 
-        if (input is not null && !hasContextSource)
-            data.Add(new AIChatDataBlock("input", input.DeepClone()));
-
         return (blocks, data);
     }
 
-    private static JsonNode? ToJsonNode(IValueAccess? value)
+    private static string BuildInstruction(IReadOnlyList<string> blocks)
     {
-        if (value is null) return null;
-        string? text = RenderPayload(value);
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        StringBuilder sb = new();
+        foreach (string block in blocks)
+        {
+            if (string.IsNullOrWhiteSpace(block)) continue;
+            sb.AppendLine(block.Trim());
+            sb.AppendLine();
+        }
+
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// Converts the model answer into a payload value. Valid JSON becomes a <see cref="JsonNode"/>,
+    /// otherwise the raw text is used so a string-typed payload still works.
+    /// </summary>
+    private static object? ToPayloadValue(string text)
+    {
         try
         {
             return JsonNode.Parse(text);
         }
         catch (JsonException)
         {
-            return JsonValue.Create(text);
+            return text;
         }
     }
 

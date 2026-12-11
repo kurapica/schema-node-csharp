@@ -105,7 +105,7 @@ public sealed class SchemaScreenSession : IDisposable
 ///
 /// The runtime (<c>ISchemaRuntime</c>) is a process-wide shared singleton; each screen only adds one
 /// <see cref="IServiceScope"/> and one scoped <see cref="SchemaContext"/>,
-/// and does not call <c>InitSchemaRuntimeAsync</c> again. This both isolates FullMode / Access / ContextItems /
+/// and does not call <c>InitSchemaRuntimeAsync</c> again. This both isolates FullMode / Source / ContextItems /
 /// DataNode subscriptions and avoids paying the runtime initialization cost once per screen.
 ///
 /// In local mode each screen gets its own <see cref="LocalSchemaApiProvider"/> running on that

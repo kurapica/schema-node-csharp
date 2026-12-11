@@ -3,10 +3,12 @@ using SchemaNode.Context;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Property;
 using SchemaNode.Property.String;
 using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using RelationKind = SchemaNode.Enum.RelationKind;
 using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
@@ -20,6 +22,7 @@ namespace SchemaNode.Schema;
 /// </summary>
 [Meta<SchemaKind>(SCHEMA_KIND_NODE_RELATION, SCHEMA_KIND_ORDER_RELATION)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_RELATION}.schema")]
+[Meta<Append>(typeof(Description))]
 [Meta<Attach>(SCHEMA_KIND_NODE_RELATION)]
 public class RelationSchema : PropertyOwner
 {
@@ -117,6 +120,9 @@ public class Relations : Property<RelationSchema[]>
         SetValue(combine.ToArray());
         return true;
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
 }
 
 /// <summary>

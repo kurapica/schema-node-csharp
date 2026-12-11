@@ -4,10 +4,10 @@ using SchemaNode.Property.Function;
 using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Struct;
-using static SchemaNode.Utility.Constant;
 using SchemaNode.Runtime;
 using SchemaNode.Relation;
 using SchemaNode.Schema;
+using static SchemaNode.Utility.Constant;
 // ReSharper disable InconsistentNaming
 // ReSharper disable UnusedMember.Global
 
@@ -86,6 +86,11 @@ public static class SystemStr
     [Meta<SchemaType>($"{NS_SYSTEM_STR}.convert")]
     public static class Convert
     {
+        /// <summary>
+        /// Join the strings
+        /// </summary>
+        public static string join([Meta<Default>("")] string sep, params string[] items) => string.Join(sep, items.SkipWhile(string.IsNullOrWhiteSpace));
+
         /// <summary>
         /// Concat
         /// </summary>

@@ -6,6 +6,7 @@ using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using ValueType = SchemaNode.Runtime.ValueType;
 
@@ -100,4 +101,7 @@ public sealed class AccessEntryConsumer : FuncCallProperty, IConstraintProperty
         if (target is not DataNode node || node.Context is not SchemaContext context) return;
         target.RecordConstraint(this, ValidateAsync(context, target).ConfigureAwait(false).GetAwaiter().GetResult());
     }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
 }

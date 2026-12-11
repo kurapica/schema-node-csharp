@@ -1,13 +1,14 @@
 using SchemaNode.Context;
 using SchemaNode.Property.Core;
 using SchemaNode.Runtime;
+using SchemaNode.Utility;
 using System.Collections;
 using System.Collections.Immutable;
 using System.Reactive;
 using System.Reactive.Subjects;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using SchemaNode.Utility;
+using System.Xml.Linq;
 using static SchemaNode.Utility.Constant;
 using ArrayType = SchemaNode.Runtime.ArrayType;
 using StructFieldType = SchemaNode.Runtime.StructFieldType;
@@ -286,7 +287,7 @@ public class ArrayNode : DataNode, IEnumerable<IValueAccess>
             return eleIndex >= 0
                 ? new SliceArrayNode(Context, this, 0, eleIndex, _elements[eleIndex])
                 : node is null ? this : null;
-        if (!paths[0].Equals(ARRAY_ELEMENT, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!paths[0].Equals(ARRAY_ELEMENT, StringComparison.OrdinalIgnoreCase)) return new ArrayAccessNode(this, path); // lazy access
 
         // deep access
         var arrayEle = eleIndex >= 0 ? _elements[eleIndex] : null;
@@ -712,7 +713,7 @@ public class ArrayNode : DataNode, IEnumerable<IValueAccess>
 /// <summary>
 /// The array slice node, the read only view of the previous elements before the source node
 /// </summary>
-public class SliceArrayNode : DataNode
+public sealed class SliceArrayNode : DataNode
 {
     private readonly ArrayNode _arrayNode;
     private readonly int _start;
@@ -823,4 +824,57 @@ public class SliceArrayNode : DataNode
         if (!_arrayNode.TryGetValue(out JsonArray? array) || array is null) return [];
         return new JsonArray(array.Skip(_start).Take(_end - _start).Select(n => n?.DeepClone()).ToArray());
     }
+}
+
+/// <summary>
+/// The array access for lazying query
+/// </summary>
+public sealed class ArrayAccessNode(ArrayNode arrayNode, string access) : DataNode(arrayNode.Context, arrayNode.Type, null, null), IEnumerable<IValueAccess>
+{
+    /// <summary>
+    /// The original array node
+    /// </summary>
+    public ArrayNode ArrayNode { get; } = arrayNode;
+
+    /// <summary>
+    /// The access path
+    /// </summary>
+    public string ArrayAccess { get; } = access;
+
+    /// <summary>
+    /// The element count
+    /// </summary>
+    public int Count => ArrayNode.Count;
+
+    public IEnumerator<IValueAccess> GetEnumerator()
+    {
+        foreach(var item in ArrayNode)
+            if (item.GetAccessValue(ArrayAccess) is { IsEmpty: false } v)
+                yield return v;
+    }
+
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
+
+    public override bool IsEmpty => ArrayNode.IsEmpty;
+
+    public override bool Changed => false;
+
+    public override IValueAccess Clone() => this;
+
+    public override void Confirm()
+    {
+    }
+
+    public override void Reset()
+    {
+    }
+
+    public override bool TryGetOriginal(Type type, out object? value) => ArrayNode.TryGetOriginal(type, out value);
+
+    public override bool TryGetValue(Type type, out object? value) => ArrayNode.TryGetValue(type, out value);
+
+    public override bool TrySetValue<T>(T? value) where T : default => false;
 }

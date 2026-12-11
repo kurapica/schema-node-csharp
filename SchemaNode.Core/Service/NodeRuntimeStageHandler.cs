@@ -448,9 +448,10 @@ internal sealed class NodeRuntimeStageHandler : IRuntimeStageHandler
 
             if (detail.IsGenericParameter)
             {
-                return genericArguments is { Length: > 0 } && Array.FindIndex(genericArguments, t => t == type) is { } index and >= 0
+                var res = genericArguments is { Length: > 0 } && Array.FindIndex(genericArguments, t => t == type) is { } index and >= 0
                     ? genericArguments.Length > 1 ? $"{NS_GENERIC_TYPE}{index}" : NS_GENERIC_TYPE
                     : null;
+                return (res != null && isArray) ? $"{NS_SYSTEM_LIST}<{res}>" : res;
             }
             if (detail.IsGenericType)
             {

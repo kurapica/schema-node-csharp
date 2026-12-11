@@ -1,7 +1,9 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Property.String;
@@ -15,4 +17,8 @@ namespace SchemaNode.Property.String;
 [Meta<Static>(true)]
 [Meta<ReadOnly>(true)]
 [Meta<InVisible>(true)]
-public sealed class EntrySourceConsumer : Property<Boolean>;
+public sealed class EntrySourceConsumer : Property<Boolean>
+{
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context) => null;
+}

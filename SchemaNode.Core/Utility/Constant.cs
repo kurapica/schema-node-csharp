@@ -136,6 +136,7 @@ public static class Constant
     public const string NS_SYSTEM_RANGE_YEAR = "system.rangeyear";
     public const string NS_SYSTEM_IDENTIFIER = "system.identifier";
     public const string NS_SYSTEM_CONTEXT = "system.context";
+    public const string NS_SYSTEM_PROMPT = "system.prompt";
 
     // language x translate x entry
     public const string NS_SYSTEM_LANGUAGE = "system.language";

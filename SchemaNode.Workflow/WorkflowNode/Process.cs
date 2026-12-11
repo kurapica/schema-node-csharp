@@ -44,34 +44,79 @@ public class Process<T>: BaseWorkflow,
 
     /// <summary>
     /// Process the func process
+    /// The wait is moved to a background task, so the scheduler worker is released while the sub workflow runs
     /// </summary>
-    public async Task ProcessAsync(WorkflowContext context)
+    public Task ProcessAsync(WorkflowContext context)
     {
         if (_workflow is null)
         {
             context.Error(this, "The process workflow is not defined.");
-            return;
+            return Task.CompletedTask;
         }
 
-        try
+        object?[] args = _args?.Select<CallArg, object?>(callArg => string.IsNullOrEmpty(callArg.Source)
+            ? callArg.Value?.DeepClone()
+            : context.GetWorkflowPayload(callArg.Source)).ToArray() ?? [];
+        CancellationToken token = context.CancellationToken;
+
+        _ = Task.Run(async () =>
         {
-            await foreach(var log in _workflow.ProcessWorkflowStreamAsync(context, _args?.Select<CallArg, object?>(callArg => string.IsNullOrEmpty(callArg.Source)
-                    ? callArg.Value?.DeepClone()
-                    : context.GetWorkflowPayload(callArg.Source)).ToArray() ?? []).ConfigureAwait(false))
+            WorkflowContext? child = null;
+            bool terminal = false;
+
+            try
             {
-                if (log.Step is null)
+                await foreach (var log in _workflow.ProcessWorkflowStreamAsync(context, args, token, ctx => child = ctx).ConfigureAwait(false))
                 {
-                    SetPayload(context, log.Payload);
-                    break;
+                    if (log.Step is null)
+                    {
+                        terminal = true;
+
+                        // the parent context may be terminated while the child is still running
+                        if (token.IsCancellationRequested || !context.IsWorkflowRunning(this)) return;
+
+                        if (log.Message is { } message && !string.IsNullOrWhiteSpace(message.ToString()))
+                        {
+                            // the child workflow terminates with an error
+                            context.Error(this, message.ToString());
+                        }
+                        else
+                        {
+                            SetPayload(context, log.Payload);
+                        }
+                        return;
+                    }
+
+                    if (!token.IsCancellationRequested)
+                        context.LogWorkflow(this, inner: log);
                 }
-                else
-                    context.LogWorkflow(this, inner: log);
+
+                // the child stream ended without a terminal log, complete the node explicitly
+                if (!token.IsCancellationRequested && context.IsWorkflowRunning(this))
+                {
+                    context.Error(this, "The sub workflow finished without a result.");
+                }
             }
-        }
-        catch (Exception e)
-        {
-            context.Error(this, e.GetInnermostException().Message);
-        }
+            catch (OperationCanceledException)
+            {
+                // the parent context is terminating
+            }
+            catch (Exception e)
+            {
+                if (!token.IsCancellationRequested && context.IsWorkflowRunning(this))
+                {
+                    context.Error(this, e.GetInnermostException().Message);
+                }
+            }
+            finally
+            {
+                // stop the child workflow when the parent context was terminated before it finished
+                if (!terminal && child is { } running)
+                    running.TerminateBackground();
+            }
+        });
+
+        return Task.CompletedTask;
     }
 }
 

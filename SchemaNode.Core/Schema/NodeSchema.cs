@@ -6,14 +6,16 @@ using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
+using SchemaNode.Property.String;
+using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
 using SchemaNode.Scalar;
 using SchemaNode.Struct;
 using SchemaNode.Utility;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using SchemaNode.Property.String;
-using SchemaNode.Property.Struct;
 using static SchemaNode.Utility.Constant;
 using SchemaKind =  SchemaNode.Property.Record.SchemaKind;
 using String = SchemaNode.Scalar.String;
@@ -62,7 +64,7 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
     [Meta<SchemaType>(typeof(NodeKind))]
     [Meta<Immutable>(true)]
     public string Kind { get; set; } = null!;
-          
+
     /// <summary>
     /// The sub schemas (for namespace schemas)
     /// </summary>
@@ -134,7 +136,7 @@ public sealed class NodeSchema: PropertyOwner, IErrorProvider
             nodeSchema.Schemas = Schemas.Select(x => x.Clone(runtime)).ToArray();
         return nodeSchema;
     }
-    
+        
     // Create Node Schema with full name
     internal static NodeSchema Create(ISchemaRuntime runtime, string kind, string name, Type? type = null, string? display = null)
     {

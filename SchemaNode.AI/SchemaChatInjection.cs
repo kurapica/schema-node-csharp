@@ -67,7 +67,7 @@ public static class SchemaNodeChatInjection
         services.TryAddSingleton<ISchemaFeatures, SchemaFeatures>();
 
         // The AI workflow node shares the same options and chat client; register its assembly so
-        // the workflow engine discovers system.workflow.aigenerate in every host.
+        // the workflow engine discovers system.workflow.ai.node in every host.
         return services.AddSchemaAiWorkflow();
     }
 
@@ -89,6 +89,25 @@ public static class SchemaNodeChatInjection
                     ? new OpenAIClient(new ApiKeyCredential(options.ApiKey))
                     : new OpenAIClient(new ApiKeyCredential(options.ApiKey),
                         new OpenAIClientOptions { Endpoint = new Uri(options.Endpoint) });
+
+                return client.GetChatClient(options.ModelId).AsIChatClient();
+            }
+
+            case SchemaChatProvider.DeepSeek:
+            {
+                if (string.IsNullOrWhiteSpace(options.ApiKey))
+                    throw new InvalidOperationException(
+                        $"SchemaChat is not configured: {SchemaChatOptions.SectionName}:ApiKey is required for the DeepSeek provider.");
+
+                string baseUrl = string.IsNullOrWhiteSpace(options.Endpoint)
+                    ? "https://api.deepseek.com"
+                    : options.Endpoint.TrimEnd('/');
+                if (!baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+                    baseUrl += "/v1";
+
+                OpenAIClient client = new(
+                    new ApiKeyCredential(options.ApiKey),
+                    new OpenAIClientOptions { Endpoint = new Uri(baseUrl) });
 
                 return client.GetChatClient(options.ModelId).AsIChatClient();
             }

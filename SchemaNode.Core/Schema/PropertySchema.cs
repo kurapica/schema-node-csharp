@@ -1,4 +1,5 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
@@ -8,6 +9,8 @@ using SchemaNode.Property.String;
 using SchemaNode.Property.Struct;
 using SchemaNode.Runtime;
 using SchemaNode.Service;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
 using NodeType = SchemaNode.Property.Core.NodeType;
@@ -61,6 +64,7 @@ public class PropertySchema: PropertyOwner
 [Relation<Visible, Relation.Call>(NODE_KIND_PROPERTY, NS_SYSTEM_LOGIC_EQ, $"@{nameof(NodeSchema.Kind)}", NODE_KIND_PROPERTY)]
 public sealed class PropertyProperty : Property<PropertySchema>
 {
+    /// <inheritdoc/>
     public override bool Combine(IProperty other, ISchemaRuntime? runtime = null)
     {
         if (other is not PropertyProperty { Value: {} propertySchema }) return false;
@@ -72,6 +76,12 @@ public sealed class PropertyProperty : Property<PropertySchema>
         value.CombineProperties(propertySchema, runtime, SCHEMA_KIND_NODE_PROPERTY);
         value.ForSchemas = value.ForSchemas.Union(propertySchema.ForSchemas).Distinct().ToArray();
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        return Value?.ToIntrospection(context, SCHEMA_KIND_NODE_PROPERTY)?.ToJsonNode();
     }
 }
 

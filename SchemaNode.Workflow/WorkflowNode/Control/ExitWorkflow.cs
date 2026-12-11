@@ -11,9 +11,9 @@ namespace SchemaNode.WorkflowNode.Control;
 [Meta<OfNodeKind>(NODE_KIND_WORKFLOW_NODE)]
 public class ExitWorkflow: BaseWorkflow
 {
-    public async Task ProcessAsync(WorkflowContext context, bool cond)
+    public async Task ProcessAsync(WorkflowContext context, bool cond, bool meet = true)
     {
-        if (cond)
+        if (cond == meet)
         {
             await context.TerminateAsync().ConfigureAwait(false);
         }

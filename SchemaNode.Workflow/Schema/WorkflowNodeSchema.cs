@@ -1,18 +1,21 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Generator;
 using SchemaNode.Property;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
-using SchemaNode.Property.Struct;
 using SchemaNode.Property.Property;
+using SchemaNode.Property.Struct;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using static SchemaNode.Utility.WorkflowConstant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
 using NodeType = SchemaNode.Property.Core.NodeType;
+using RuntimeWorkflowNodeType = SchemaNode.Runtime.WorkflowNodeType;
 using SchemaKind = SchemaNode.Property.Record.SchemaKind;
 using SchemaType = SchemaNode.Property.Core.SchemaType;
-using RuntimeWorkflowNodeType = SchemaNode.Runtime.WorkflowNodeType;
 
 namespace SchemaNode.Schema;
 
@@ -67,7 +70,17 @@ public sealed class WorkflowNodeSchema: PropertyOwner
 [Meta<ReadOnly>(true)] // only system workflow schema allowed
 [Meta<NoInherit>(true)]
 [Relation<Visible, Relation.Call>("workflowNode", NS_SYSTEM_LOGIC_EQ, $"@{nameof(NodeSchema.Kind)}", NODE_KIND_WORKFLOW_NODE)]
-public sealed class WorkflowNodeProperty: Property<WorkflowNodeSchema>;
+public sealed class WorkflowNodeProperty: Property<WorkflowNodeSchema>
+{
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_WORKFLOW_NODE) as WorkflowNodeSchema;
+        intro!.Args = intro.Args?.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_FUNC_ARG) as FuncArg ?? p).ToArray();
+        return intro.ToJsonNode();
+    }
+}
 
 /// <summary>
 /// Represents the workflow node type

@@ -1,9 +1,11 @@
 ﻿using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
 using SchemaNode.Runtime;
 using SchemaNode.Struct;
 using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Property.Common;
@@ -34,5 +36,12 @@ public class Display : Property<LocaleString>
         }
         Value.Concat(otherValue);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        return Value?.ToString(context);
     }
 }

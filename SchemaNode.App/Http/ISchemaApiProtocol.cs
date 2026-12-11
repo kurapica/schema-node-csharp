@@ -286,12 +286,19 @@ public interface ISchemaApiProtocol
         catch (UnauthorizedAccessException ex)
         {
             logger.LogError(ex, "{name} API execution failed - Unauthorized.", typeof(TApi).Name);
-            await Results.StatusCode(StatusCodes.Status403Forbidden).ExecuteAsync(ctx).ConfigureAwait(false);
+            if (!ctx.Response.HasStarted)
+                await Results.StatusCode(StatusCodes.Status403Forbidden).ExecuteAsync(ctx).ConfigureAwait(false);
+            else
+            {
+                // TODO
+                await ctx.Response.WriteAsync(ex.Message, ctx.RequestAborted);
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+            }
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "{name} API execution failed.", typeof(TApi).Name);
-            if (!inited)
+            if (!ctx.Response.HasStarted)
                 await GenerateErrorResponse(context, SchemaApiErrorCode.InternalError, ex.GetInnermostException().Message)
                     .ExecuteAsync(ctx).ConfigureAwait(false);
             else

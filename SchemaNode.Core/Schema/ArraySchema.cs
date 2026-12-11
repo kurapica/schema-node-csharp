@@ -1,19 +1,22 @@
 ﻿using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Property;
 using SchemaNode.Property.Array;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
+using SchemaNode.Property.Property;
 using SchemaNode.Property.Record;
 using SchemaNode.Property.Struct;
-using SchemaNode.Property.Property;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
+using SchemaNode.Struct;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
 using NodeType = SchemaNode.Property.Core.NodeType;
 using NodeValueKind = SchemaNode.Property.Record.NodeValueKind;
 using RuntimeArrayType = SchemaNode.Runtime.ArrayType;
-using SchemaNode.Struct;
 
 // ReSharper disable UnusedAutoPropertyAccessor.Global
 
@@ -87,6 +90,12 @@ public sealed class ArrayProperty : Property<ArraySchema>
         selfSchema.CombineProperties(otherSchema, runtime, SCHEMA_KIND_NODE_ARRAY);
         SetValue(selfSchema);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        return Value?.ToIntrospection(context, SCHEMA_KIND_NODE_ARRAY)?.ToJsonNode();
     }
 }
 

@@ -1,4 +1,5 @@
 using SchemaNode.Attribute;
+using SchemaNode.Context;
 using SchemaNode.Function;
 using SchemaNode.Node;
 using SchemaNode.Property;
@@ -8,6 +9,8 @@ using SchemaNode.Property.Property;
 using SchemaNode.Property.Struct;
 using SchemaNode.Relation;
 using SchemaNode.Runtime;
+using SchemaNode.Utility;
+using System.Text.Json.Nodes;
 using static SchemaNode.Utility.Constant;
 using static SchemaNode.Utility.WorkflowConstant;
 using NodeKind = SchemaNode.Property.Record.NodeKind;
@@ -29,9 +32,10 @@ public sealed class WorkflowTypeKind;
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_WORKFLOW}.schema")]
 [Meta<Attach>(SCHEMA_KIND_NODE_WORKFLOW)]
 [Meta<DataNodeType>(typeof(Node.WorkflowNode))]
-[Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", $"@{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}", NODE_SELF)]
+[Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", $"@{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}", false, NODE_SELF)]
 [Meta<AccessValueTypeProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessvaluetype)}", $"@{nameof(Args)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}", NODE_SELF)]
 [Meta<KindProvider>(SCHEMA_KIND_NODE_FUNC_ARG)]
+[Meta<TypeProvider>(nameof(Payload))]
 [Relation<EntrySource, Assign>($"{nameof(Steps)}.{ARRAY_ELEMENT}.{nameof(WorkflowStepSchema.Previous)}.{ARRAY_ELEMENT}", $"{NS_SYSTEM_SCHEMA_REFLECT_WORKFLOW}.{nameof(SystemReflectWorkflow.getaccessentries)}", $"@{nameof(Steps)}.{ARRAY_PREVIOUS}")]
 public sealed class WorkflowSchema: PropertyOwner
 {
@@ -99,6 +103,15 @@ public sealed class WorkflowProperty: Property<WorkflowSchema>
         schema.CombineProperties(otherSchema, runtime, SCHEMA_KIND_NODE_WORKFLOW);
         SetValue(schema);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public override JsonNode? ToIntrospection(ISchemaContext context)
+    {
+        if (!HasValue) return null;
+        var intro = Value!.ToIntrospection(context, SCHEMA_KIND_NODE_WORKFLOW) as WorkflowSchema;
+        intro!.Args = intro.Args?.Select(p => p.ToIntrospection(context, SCHEMA_KIND_NODE_FUNC_ARG) as FuncArg ?? p).ToArray();
+        return intro.ToJsonNode();
     }
 }
 

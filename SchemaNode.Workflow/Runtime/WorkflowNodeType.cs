@@ -178,7 +178,7 @@ public sealed class WorkflowNodeType: NodeType, IValueTypeAccess, IRelationProvi
     public IValueTypeAccess? GetAccessValueType(string path)
     {
         string[] access = path.Split('.', 2, StringSplitOptions.TrimEntries);
-        if (access[0].Equals(FUNC_RETURN, StringComparison.OrdinalIgnoreCase)) return Payload;
+        if (access[0].Equals(NODE_PAYLOAD, StringComparison.OrdinalIgnoreCase)) return Payload;
         var a = Args.FirstOrDefault(a => a.Name.Equals(access[0], StringComparison.OrdinalIgnoreCase));
         if (a != null)
             return a.ValueType;
@@ -190,8 +190,8 @@ public sealed class WorkflowNodeType: NodeType, IValueTypeAccess, IRelationProvi
     {
         yield return new Entry<string>
         {
-            Value = FUNC_RETURN,
-            HasChildren = Payload?.HasAccessEntries
+            Value = NODE_PAYLOAD,
+            HasChildren = false
         };
         foreach (FunctionNodeArgument a in Args)
         {

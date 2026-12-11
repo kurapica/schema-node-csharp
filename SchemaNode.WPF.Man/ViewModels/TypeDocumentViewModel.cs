@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
+using SchemaNode.Runtime;
 using SchemaNode.Schema;
 using SchemaNode.WPF.Man.Services;
 using SchemaNode.WPF.Man.Views;
 using SchemaNode.Utility;
+using SchemaNode.WPF.View;
 using SchemaNode.WPF.View.Localization;
+using SchemaNode.WPF.View.NodeWrapper;
 using SchemaNode.AI.Contract;
 
 namespace SchemaNode.WPF.Man.ViewModels;
@@ -43,6 +46,12 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     private const string AiChatFeature = "ai_chat";
 
     /// <summary>
+    /// The tool list is a plain <c>system.list</c> of AI tool references, so the generic schema view
+    /// provides the multi-value selector and only function and workflow kinds can be chosen.
+    /// </summary>
+    private const string ToolWorkflowsTypeName = "system.list<system.workflow.ai.tool>";
+
+    /// <summary>
     /// Relation-driven visibility on a definition node is written by a debounced process. The
     /// document screen waits this long between building the node and binding the root view, so
     /// the attach groups that are about to be hidden never get an element tree.
@@ -52,6 +61,8 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     private readonly SchemaContextFactory _factory;
     private readonly IRegionManager _regionManager;
     private readonly ObservableCollection<TypeChatMessage> _chatMessages = [];
+    private DataNodeWrapper? _toolWorkflowsWrapper;
+    private IValueAccess? _toolWorkflowsNode;
 
     private SchemaScreenSession? _session;
     private string _mode = ModeView;
@@ -143,6 +154,17 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
 
     /// <summary>Messages rendered in the assistant pane.</summary>
     public ObservableCollection<TypeChatMessage> ChatMessages => _chatMessages;
+
+    /// <summary>
+    /// The workflow tools selected for this conversation. It is a list of workflow references
+    /// rendered by the shared schema view, so multiple workflows can be added and no function can
+    /// be selected.
+    /// </summary>
+    public DataNodeWrapper? ToolWorkflowsWrapper
+    {
+        get => _toolWorkflowsWrapper;
+        private set => SetProperty(ref _toolWorkflowsWrapper, value);
+    }
 
     /// <summary>The assistant input box content.</summary>
     public string ChatInput
@@ -527,6 +549,9 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
             {
                 UserContent = text,
                 ConversationId = _conversationId,
+                // Only the workflow references currently held by the list control are exposed as
+                // tools for this turn; functions remain backend configured.
+                ToolWorkflows = GetToolWorkflows(),
                 // The host runs the local implementation and appends the final answer in one step.
                 Stream = false,
             };
@@ -633,6 +658,79 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     {
         if (!CanShowAiChat) return;
         IsChatVisible = !IsChatVisible;
+        if (IsChatVisible) _ = EnsureToolWorkflowsAsync();
+    }
+
+    /// <summary>
+    /// Builds the workflow list node on the thread pool and adopts its wrapper on the dispatcher.
+    /// The list type comes from the schema runtime, so the shared schema view renders the existing
+    /// workflow type selector and no custom selection logic is needed.
+    /// </summary>
+    private async Task EnsureToolWorkflowsAsync()
+    {
+        SchemaScreenSession? session = _session;
+        if (session is null || _toolWorkflowsNode is not null) return;
+
+        SchemaViewRegistry registry = Editor.Registry;
+        ValueControl built = await Task.Run(async () =>
+        {
+            IValueAccess? node = null;
+            try
+            {
+                IValueTypeAccess? type = await session.Context
+                    .GetNodeTypeAsync<IValueTypeAccess>(ToolWorkflowsTypeName)
+                    .ConfigureAwait(false);
+                if (type is null) return new ValueControl(null, null, null);
+
+                node = type.Create(session.Context, null);
+                if (node is null) return new ValueControl(null, null, null);
+
+                DataNodeWrapper wrapper = NodeWrapperFactory.Create(node, registry);
+                return new ValueControl(node, wrapper, null);
+            }
+            catch (Exception ex)
+            {
+                if (node is IDisposable disposable) disposable.Dispose();
+                return new ValueControl(null, null, ex);
+            }
+        });
+
+        if (!IsCurrent(session))
+        {
+            built.Wrapper?.Dispose();
+            if (built.Node is IDisposable disposable) session.ReleaseNode(disposable);
+            return;
+        }
+
+        if (built.Node is null || built.Wrapper is null)
+        {
+            Status = built.Error?.Message
+                     ?? LocaleManager.Instance.Format("wpf.typedoc.chat.toolworkflows.failed", ToolWorkflowsTypeName);
+            return;
+        }
+
+        _toolWorkflowsNode = built.Node;
+        ToolWorkflowsWrapper = built.Wrapper;
+    }
+
+    /// <summary>Reads the selected workflow references from the list node.</summary>
+    private string[] GetToolWorkflows()
+        => (_toolWorkflowsNode?.GetValue<string[]>() ?? [])
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    /// <summary>Releases the workflow list in reverse order: wrapper first, then the value node.</summary>
+    private void DisposeToolWorkflowsControl()
+    {
+        _toolWorkflowsWrapper?.Dispose();
+        _toolWorkflowsWrapper = null;
+        ToolWorkflowsWrapper = null;
+
+        if (_toolWorkflowsNode is IDisposable disposable)
+            _session?.ReleaseNode(disposable);
+        _toolWorkflowsNode = null;
     }
 
     /// <summary>
@@ -669,10 +767,13 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
         SendChatCommand.RaiseCanExecuteChanged();
         StopChatCommand.RaiseCanExecuteChanged();
 
+        DisposeToolWorkflowsControl();
         Editor.Dispose();
         _session?.Dispose();
         _session = null;
         Status = null;
         IsLoading = false;
     }
+
+    private sealed record ValueControl(IValueAccess? Node, DataNodeWrapper? Wrapper, Exception? Error);
 }
