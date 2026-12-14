@@ -3,11 +3,8 @@ using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
-using SchemaNode.Scalar;
 using SchemaNode.Schema;
 using SchemaNode.Utility;
-using System.Text.Json.Nodes;
-using System.Xml.Linq;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Function;

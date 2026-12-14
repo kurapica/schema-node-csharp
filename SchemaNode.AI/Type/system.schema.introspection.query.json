@@ -1,0 +1,1171 @@
+[
+  {
+    "namespace": "system.schema.introspection",
+    "name": "query",
+    "kind": "workflow",
+    "display": {
+      "key": "Query the match semantic type",
+      "trans": [
+        {
+          "lang": "zhCN",
+          "tran": "查询匹配的语义类型"
+        }
+      ]
+    },
+    "description": {
+      "key": "Search the match semantic type for the prompt, start namespace(OPTIONAL) and node kind(OPTIONAL)",
+      "trans": [
+        {
+          "lang": "zhCN",
+          "tran": "基于提示词，起始命名空间（可选）和Node子类型（可选）查找匹配的语义类型"
+        }
+      ]
+    },
+    "workflow": {
+      "payload": "system.schema.introspection.nodeschemainfo",
+      "args": [
+        {
+          "name": "prompt",
+          "type": "system.prompt",
+          "require": true,
+          "variadic": false,
+          "display": {
+            "key": "The match text for the semantic type",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "语义类型匹配文本"
+              }
+            ]
+          }
+        },
+        {
+          "name": "namespace",
+          "type": "system.schema.namespace.type",
+          "variadic": false,
+          "display": {
+            "key": "The start namespace, use \"\" if not provided",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "起始查找命名空间，不提供意味从顶层命名空间查询"
+              }
+            ]
+          }
+        },
+        {
+          "name": "kind",
+          "type": "system.schema.node.kind",
+          "display": {
+            "key": "The node type kind",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "Node子类型分类"
+              }
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "name": "kindProvided",
+          "type": "system.workflow.call<system.bool>",
+          "display": {
+            "key": "Kind Provided",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子类型分类已提供"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "kind"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ifKindProvided",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "kindProvided"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "kindProvided"
+          ],
+          "display": {
+            "key": "KInd provide branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "分类已提供分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "noKindProvided",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "kindProvided"
+            },
+            {
+              "type": "system.bool",
+              "value": true
+            }
+          ],
+          "previous": [
+            "kindProvided"
+          ],
+          "display": {
+            "key": "No Kind Provided Branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "无子类型提供分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nodekinds",
+          "type": "system.workflow.call<system.list<system.schema.introspection.kindinfo>>",
+          "previous": [
+            "noKindProvided"
+          ],
+          "display": {
+            "key": "Get the node kinds",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "获取Node的子类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.schema.introspection.getnodekinds"
+          }
+        },
+        {
+          "name": "suggestkind",
+          "type": "system.workflow.ai.node<system.schema.node.kind>",
+          "previous": [
+            "nodekinds"
+          ],
+          "state": {
+            "systemPrompt": "You are a semantic type selector.\n\nYour task is to select the most appropriate semantic type for the given input.\n\nYou will receive:\n- The input: the user's requested data or semantic concept.\n- The available types: a list of semantic type schemas.\n\nRules:\n1. Analyze the user's input to understand what kind of semantic type it represents.\n2. Compare the input against the `display` and `description` of every available type.\n3. Select the type that best matches the input's intended meaning and structure.\n4. Choose the most specific matching type when multiple types are applicable.\n5. Do not select a type merely because it can contain or represent the requested value. Prefer the type that directly describes its semantic nature.\n6. Select only from the provided types. Never invent a type name.\n\nOutput:\n- Return only the `name` of the selected type.\n- Do not return JSON, explanations, or any other text.\n- If no available type is appropriate, return an empty string.",
+            "prompts": [
+              {
+                "kind": "payload",
+                "label": "The input",
+                "source": "prompt"
+              },
+              {
+                "kind": "payload",
+                "label": "The available types",
+                "source": "nodekinds"
+              }
+            ],
+            "noPublicTool": true
+          },
+          "display": {
+            "key": "Get the node kind",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "获取匹配的节点类型"
+              }
+            ]
+          }
+        },
+        {
+          "name": "queryKind",
+          "type": "system.workflow.call<system.schema.node.kind>",
+          "previous": [
+            "suggestkind",
+            "ifKindProvided"
+          ],
+          "display": {
+            "key": "Get the query kind",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "获取请求用类型"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.cond<system.schema.node.kind>",
+            "args": [
+              {
+                "type": "system.bool",
+                "source": "kindProvided"
+              },
+              {
+                "type": "system.schema.node.kind",
+                "source": "kind"
+              },
+              {
+                "type": "system.schema.node.kind",
+                "source": "suggestkind"
+              }
+            ]
+          }
+        },
+        {
+          "name": "types",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "queryKind"
+          ],
+          "display": {
+            "key": "The type schemas",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "命名空间下类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.schema.introspection.getsubschemas",
+            "args": [
+              {
+                "type": "system.string",
+                "source": "namespace"
+              },
+              {
+                "type": "system.string",
+                "source": "queryKind"
+              },
+              {
+                "type": "system.bool",
+                "value": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "typeexist",
+          "type": "system.workflow.call<system.bool>",
+          "previous": [
+            "types"
+          ],
+          "display": {
+            "key": "Type exist",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "存在类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "types"
+              }
+            ]
+          }
+        },
+        {
+          "name": "iftypeexist",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "typeexist"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "typeexist"
+          ],
+          "display": {
+            "key": "Type list exist branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "类型列表存在分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "notypeexist",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "typeexist"
+            },
+            {
+              "type": "system.bool",
+              "value": true
+            }
+          ],
+          "previous": [
+            "typeexist"
+          ],
+          "display": {
+            "key": "No type exist branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "类型列表不存在分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "matchtype",
+          "type": "system.workflow.ai.node<system.string>",
+          "previous": [
+            "iftypeexist"
+          ],
+          "state": {
+            "systemPrompt": "You are a strict type filter.\nFind the EXACT type matching the request. NO approximate matches.\n\nRULES:\n1. Action MUST match. \"Generate\" != \"Extract\".\n2. Never guess. If not explicitly in display/description, it is a mismatch.\n3. Often, NO type matches the list. If so, return an empty string \"\".\n\nOutput ONLY the type's `name` or \"\". No explanations.",
+            "prompts": [
+              {
+                "kind": "payload",
+                "label": "The request",
+                "source": "prompt"
+              },
+              {
+                "kind": "payload",
+                "label": "The semantic types",
+                "source": "types"
+              }
+            ],
+            "noPublicTool": true
+          },
+          "display": {
+            "key": "Check if type match the prompt",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "获取匹配提示词的类型名"
+              }
+            ]
+          }
+        },
+        {
+          "name": "iftypematched",
+          "type": "system.workflow.call<system.bool>",
+          "previous": [
+            "matchtype"
+          ],
+          "display": {
+            "key": "Has matched type",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "存在匹配类型"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "matchtype"
+              }
+            ]
+          }
+        },
+        {
+          "name": "typematchedbranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "iftypematched"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "iftypematched"
+          ],
+          "display": {
+            "key": "Type matched branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "存在匹配类型分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "notypematchbranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "iftypematched"
+            },
+            {
+              "type": "system.bool",
+              "value": true
+            }
+          ],
+          "previous": [
+            "iftypematched"
+          ],
+          "display": {
+            "key": "No type match branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "无类型匹配分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "matchtypelist",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "typematchedbranch"
+          ],
+          "display": {
+            "key": "The matched type list",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "已匹配类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "filter",
+            "func": "system.logic.eq<system.string>",
+            "args": [
+              {
+                "type": "system.string",
+                "source": "types.name"
+              },
+              {
+                "type": "system.string",
+                "source": "matchtype"
+              }
+            ]
+          }
+        },
+        {
+          "name": "emptytypelist",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "notypematchbranch"
+          ],
+          "display": {
+            "key": "Empty type list",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "空类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.collection.newarray<system.schema.introspection.nodeschemainfo>"
+          }
+        },
+        {
+          "name": "extypelist",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "matchtypelist",
+            "emptytypelist"
+          ],
+          "display": {
+            "key": "The type list in has type branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "存在类型分支的类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.cond<system.list<system.schema.introspection.nodeschemainfo>>",
+            "args": [
+              {
+                "type": "system.bool",
+                "source": "iftypematched"
+              },
+              {
+                "type": "system.list<system.schema.introspection.nodeschemainfo>",
+                "source": "matchtypelist"
+              },
+              {
+                "type": "system.list<system.schema.introspection.nodeschemainfo>",
+                "source": "emptytypelist"
+              }
+            ]
+          }
+        },
+        {
+          "name": "emptylist2",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "notypeexist"
+          ],
+          "display": {
+            "key": "无类型分支空类型列表"
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.collection.newarray<system.list<system.schema.introspection.nodeschemainfo>>"
+          }
+        },
+        {
+          "name": "typelist",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "extypelist",
+            "emptylist2"
+          ],
+          "display": {
+            "key": "The type list",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.cond<system.list<system.schema.introspection.nodeschemainfo>>",
+            "args": [
+              {
+                "type": "system.bool",
+                "source": "typeexist"
+              },
+              {
+                "type": "system.list<system.schema.introspection.nodeschemainfo>",
+                "source": "extypelist"
+              },
+              {
+                "type": "system.list<system.schema.introspection.nodeschemainfo>",
+                "source": "emptylist2"
+              }
+            ]
+          }
+        },
+        {
+          "name": "namespaces",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "typelist"
+          ],
+          "display": {
+            "key": "The sub namespaces",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子命名空间列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.schema.introspection.getsubschemas",
+            "args": [
+              {
+                "type": "system.string",
+                "source": "namespace"
+              },
+              {
+                "type": "system.string",
+                "value": "namespace"
+              },
+              {
+                "type": "system.bool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "iterns",
+          "type": "system.workflow.control.iterator<system.schema.introspection.nodeschemainfo>",
+          "args": [
+            {
+              "type": "system.string",
+              "value": "namespaces"
+            }
+          ],
+          "previous": [
+            "namespaces"
+          ],
+          "display": {
+            "key": "Namespace Iterator",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "命名空间迭代器"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hasns",
+          "type": "system.workflow.call<system.bool>",
+          "previous": [
+            "iterns"
+          ],
+          "display": {
+            "key": "Has sub namespace",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子命名空间存在"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "iterns"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hasnsbranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "hasns"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "hasns"
+          ],
+          "display": {
+            "key": "Has namespace branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子命名空间存在分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nonsbranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "hasns"
+            },
+            {
+              "type": "system.bool",
+              "value": true
+            }
+          ],
+          "previous": [
+            "hasns"
+          ],
+          "display": {
+            "key": "No sub namespace branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "无命名空间存在分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "checkrelated",
+          "type": "system.workflow.ai.node<system.bool>",
+          "previous": [
+            "hasnsbranch"
+          ],
+          "state": {
+            "systemPrompt": "Classify the namespace.\n\nCompare the user's request with the namespace schema.\n\nUse the namespace's `display` and `description` to understand what it represents.\n\nIf the requested task belongs to this namespace's domain, return true.\nOtherwise, return false.\n\nDo not copy or describe the inputs.\nDo not return the namespace schema.\nDo not return the request.\n\nReturn only true or false.",
+            "prompts": [
+              {
+                "kind": "payload",
+                "label": "The request",
+                "source": "prompt"
+              },
+              {
+                "kind": "payload",
+                "label": "The namespace schema",
+                "source": "iterns"
+              }
+            ],
+            "noPublicTool": true
+          },
+          "display": {
+            "key": "Check if namespace related",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "验证命名空间关联"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ifrelated",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "checkrelated"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "checkrelated"
+          ],
+          "display": {
+            "key": "If the namespace related",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子命名空间可能关联"
+              }
+            ]
+          }
+        },
+        {
+          "name": "notrelated",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "checkrelated"
+            },
+            {
+              "type": "system.bool",
+              "value": true
+            }
+          ],
+          "previous": [
+            "checkrelated"
+          ],
+          "display": {
+            "key": "Sub namespace not related",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "子命名空间无关联"
+              }
+            ]
+          }
+        },
+        {
+          "name": "subnamespae",
+          "type": "system.workflow.call<system.string>",
+          "previous": [
+            "ifrelated"
+          ],
+          "display": {
+            "key": "Gets the sub namespace name",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "获取子命名空间名称"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.schema.introspection.getschemaname",
+            "args": [
+              {
+                "type": "system.schema.introspection.nodeschemainfo",
+                "source": "iterns"
+              }
+            ]
+          }
+        },
+        {
+          "name": "submatch",
+          "type": "system.workflow.process<system.schema.introspection.nodeschemainfo>",
+          "previous": [
+            "subnamespae"
+          ],
+          "display": {
+            "key": "Get the match type from sub namespace",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "从子命名空间获取匹配类型"
+              }
+            ]
+          },
+          "process": {
+            "workflow": "system.schema.introspection.query",
+            "args": [
+              {
+                "type": "system.prompt",
+                "source": "prompt"
+              },
+              {
+                "type": "system.schema.namespace.type",
+                "source": "subnamespae"
+              },
+              {
+                "type": "system.schema.node.kind",
+                "source": "queryKind"
+              }
+            ]
+          }
+        },
+        {
+          "name": "matchtypes",
+          "type": "system.workflow.control.collect<system.list<system.schema.introspection.nodeschemainfo>>",
+          "args": [
+            {
+              "type": "system.string",
+              "value": "submatch"
+            }
+          ],
+          "previous": [
+            "submatch"
+          ],
+          "display": {
+            "key": "Collect the match types",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "收集匹配的类型"
+              }
+            ]
+          }
+        },
+        {
+          "name": "goiter1",
+          "type": "system.workflow.control.goto",
+          "args": [
+            {
+              "type": "system.bool",
+              "value": true
+            },
+            {
+              "type": "system.workflow.node",
+              "value": "iterns"
+            }
+          ],
+          "previous": [
+            "notrelated"
+          ],
+          "display": {
+            "key": "Go back iterator 1",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "重复迭代器1"
+              }
+            ]
+          }
+        },
+        {
+          "name": "goiter2",
+          "type": "system.workflow.control.goto",
+          "args": [
+            {
+              "type": "system.bool",
+              "value": true
+            },
+            {
+              "type": "system.workflow.node",
+              "value": "iterns"
+            }
+          ],
+          "previous": [
+            "matchtypes"
+          ],
+          "display": {
+            "key": "Go back to Iterator 2",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "重复迭代器2"
+              }
+            ]
+          }
+        },
+        {
+          "name": "combinetypes",
+          "type": "system.workflow.call<system.list<system.schema.introspection.nodeschemainfo>>",
+          "previous": [
+            "goiter2",
+            "goiter1",
+            "nonsbranch"
+          ],
+          "display": {
+            "key": "Combine match types",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "合并匹配类型列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.collection.addrange<system.schema.introspection.nodeschemainfo>",
+            "args": [
+              {
+                "type": "system.list",
+                "source": "typelist"
+              },
+              {
+                "type": "system.list",
+                "source": "matchtypes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hascombetypes",
+          "type": "system.workflow.call<system.bool>",
+          "previous": [
+            "combinetypes"
+          ],
+          "display": {
+            "key": "Check if has combine types",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "是否具有合并列表"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "combinetypes"
+              }
+            ]
+          }
+        },
+        {
+          "name": "hascombinebranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "hascombetypes"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "hascombetypes"
+          ],
+          "display": {
+            "key": "Has combine types branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "具有合并列表分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "nocombinebranch",
+          "type": "system.workflow.control.exit",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "hascombetypes"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "hascombetypes"
+          ],
+          "display": {
+            "key": "No combine types branch",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "无合并类型分支"
+              }
+            ]
+          }
+        },
+        {
+          "name": "finalmatch",
+          "type": "system.workflow.ai.node<system.string>",
+          "previous": [
+            "hascombinebranch"
+          ],
+          "state": {
+            "systemPrompt": "You are a strict type filter.\nFind the EXACT type matching the request. NO approximate matches.\n\nRULES:\n1. Action MUST match. \"Generate\" != \"Extract\".\n2. Never guess. If not explicitly in display/description, it is a mismatch.\n3. Often, NO type matches the list. If so, return an empty string \"\".\n\nOutput ONLY the type's `name` or \"\". No explanations.",
+            "prompts": [
+              {
+                "kind": "payload",
+                "label": "The request",
+                "source": "prompt"
+              },
+              {
+                "kind": "payload",
+                "label": "The types",
+                "source": "combinetypes"
+              }
+            ],
+            "noPublicTool": true
+          },
+          "display": {
+            "key": "Final match",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "最终匹配"
+              }
+            ]
+          }
+        },
+        {
+          "name": "iffinalmatch",
+          "type": "system.workflow.call<system.bool>",
+          "previous": [
+            "finalmatch"
+          ],
+          "display": {
+            "key": "If have final match",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "是否有最终匹配项目"
+              }
+            ]
+          },
+          "call": {
+            "mode": "call",
+            "func": "system.logic.notempty",
+            "args": [
+              {
+                "type": "system.object",
+                "source": "finalmatch"
+              }
+            ]
+          }
+        },
+        {
+          "name": "finalmatchbranch",
+          "type": "system.workflow.control.break",
+          "args": [
+            {
+              "type": "system.bool",
+              "source": "iffinalmatch"
+            },
+            {
+              "type": "system.bool",
+              "value": false
+            }
+          ],
+          "previous": [
+            "iffinalmatch"
+          ],
+          "display": {
+            "key": "If has final match type",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "如果有最终匹配项目"
+              }
+            ]
+          }
+        },
+        {
+          "name": "thematchtype",
+          "type": "system.workflow.call<system.schema.introspection.nodeschemainfo>",
+          "previous": [
+            "finalmatchbranch"
+          ],
+          "display": {
+            "key": "The final match type",
+            "trans": [
+              {
+                "lang": "zhCN",
+                "tran": "最终匹配类型"
+              }
+            ]
+          },
+          "call": {
+            "mode": "first",
+            "func": "system.logic.eq<system.string>",
+            "args": [
+              {
+                "type": "system.string",
+                "source": "combinetypes.name"
+              },
+              {
+                "type": "system.string",
+                "source": "finalmatch"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "schemaRead": true,
+    "schemaCreate": true,
+    "schemaUpdate": true,
+    "schemaDelete": true,
+    "loadState": 2
+  }
+]
