@@ -971,7 +971,7 @@ public class WorkflowContext: SchemaContext
             object?[] args = [context];
             if (workflow.Args is { Length: > 0 })
             {
-                args = new object?[workflow.Args.Length + 1];
+                args = new object?[Math.Max(workflow.Args.Length + 1, parameters.Length)];
                 args[0] = context;
                 for (int i = 0; i < workflow.Args.Length; i++)
                 {

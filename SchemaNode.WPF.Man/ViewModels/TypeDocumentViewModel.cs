@@ -75,6 +75,7 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     private string _chatInput = string.Empty;
     private bool _isChatBusy;
     private bool _isChatVisible;
+    private bool _noPublicTool;
     private string? _conversationId;
     private CancellationTokenSource? _chatCancellation;
 
@@ -164,6 +165,16 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     {
         get => _toolWorkflowsWrapper;
         private set => SetProperty(ref _toolWorkflowsWrapper, value);
+    }
+
+    /// <summary>
+    /// When set, built-in public tools and the host configured tool workflows are skipped for the
+    /// next turns; only the tools selected in the list are passed to the model.
+    /// </summary>
+    public bool NoPublicTool
+    {
+        get => _noPublicTool;
+        set => SetProperty(ref _noPublicTool, value);
     }
 
     /// <summary>The assistant input box content.</summary>
@@ -552,6 +563,7 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
                 // Only the workflow references currently held by the list control are exposed as
                 // tools for this turn; functions remain backend configured.
                 ToolWorkflows = GetToolWorkflows(),
+                NoPublicTool = NoPublicTool,
                 // The host runs the local implementation and appends the final answer in one step.
                 Stream = false,
             };
@@ -758,12 +770,14 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
         _chatInput = string.Empty;
         _isChatBusy = false;
         _isChatVisible = false;
+        _noPublicTool = false;
         RaisePropertyChanged(nameof(ChatInput));
         RaisePropertyChanged(nameof(IsChatBusy));
         RaisePropertyChanged(nameof(CanSendChat));
         RaisePropertyChanged(nameof(HasAiChat));
         RaisePropertyChanged(nameof(CanShowAiChat));
         RaisePropertyChanged(nameof(IsChatVisible));
+        RaisePropertyChanged(nameof(NoPublicTool));
         SendChatCommand.RaiseCanExecuteChanged();
         StopChatCommand.RaiseCanExecuteChanged();
 

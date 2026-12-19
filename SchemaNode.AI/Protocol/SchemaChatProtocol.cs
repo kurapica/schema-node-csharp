@@ -43,6 +43,12 @@ public class ChatSchemaRequest : SchemaApiRequest
     /// </summary>
     public string[]? ToolWorkflows { get; set; }
 
+    /// <summary>
+    /// When set, the built-in public tools and the host configured
+    /// <c>SchemaChatOptions.ToolWorkflows</c> are skipped; only <see cref="ToolWorkflows"/> are used.
+    /// </summary>
+    public bool NoPublicTool { get; set; }
+
     /// <summary>Optional turns for a stateless caller. Only used when no conversation identifier is set.</summary>
     public AIChatTurn[]? History { get; set; }
 

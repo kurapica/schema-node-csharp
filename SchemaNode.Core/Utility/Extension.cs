@@ -1130,3 +1130,71 @@ internal static class Extension
 
     #endregion
 }
+
+/// <summary>
+/// Utilities for the variadic (params) arguments of a function or a workflow call.
+/// </summary>
+internal static class VariadicArgs
+{
+    /// <summary>
+    /// Unpacks the actual arguments from the given position. When an actual argument itself is an array
+    /// and all its elements are compatible with the variadic element type, the array is expanded into
+    /// multiple trailing arguments; otherwise it is kept as one argument.
+    /// </summary>
+    internal static IEnumerable<object?> Unpack(object?[]? args, int start, Type? elementType)
+    {
+        if (args is null) yield break;
+
+        for (int i = Math.Max(0, start); i < args.Length; i++)
+        {
+            object? arg = args[i];
+            if (TryGetItems(arg, out IEnumerable<object?> items) &&
+                (elementType is null || items.All(item => IsCompatible(item, elementType))))
+            {
+                foreach (object? item in items)
+                    yield return item;
+            }
+            else
+                yield return arg;
+        }
+    }
+
+    private static bool TryGetItems(object? value, out IEnumerable<object?> items)
+    {
+        switch (value)
+        {
+            case JsonArray jsonArray:
+                items = jsonArray;
+                return true;
+            case IValueAccess { Type.Kind: NODE_KIND_ARRAY } node when node is IEnumerable<IValueAccess> nodes:
+                items = nodes.Cast<object?>();
+                return true;
+            case Array clrArray:
+                items = clrArray.Cast<object?>();
+                return true;
+            default:
+                items = [];
+                return false;
+        }
+    }
+
+    private static bool IsCompatible(object? item, Type elementType)
+    {
+        if (item is null) return true;
+
+        Type targetType = elementType.GetNotNullType();
+
+        // A single value is never wrapped into a collection element type, only a real array matches it.
+        if (targetType.IsSZArray ||
+            targetType != typeof(string) && targetType.IsSubclassOfGenericType(typeof(IEnumerable<>)))
+            return item is JsonArray or Array || item is IValueAccess { Type.Kind: NODE_KIND_ARRAY };
+
+        return item switch
+        {
+            IValueAccess node => node.TryGetValue(elementType, out var value) &&
+                                 value is not null && elementType.IsInstanceOfType(value),
+            _ => elementType.TryConvert(item, out var result) &&
+                 (result is null || elementType.IsInstanceOfType(result)),
+        };
+    }
+}

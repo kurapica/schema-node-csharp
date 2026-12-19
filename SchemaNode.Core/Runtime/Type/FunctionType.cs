@@ -605,11 +605,14 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 Type? eleType = GetArgType(arg);
                 eleType = eleType?.GetElementType() ?? eleType;
                 ValueType? schemaType = argInfo.ValueType;
-                Array? array = eleType != null ? Array.CreateInstance(eleType, Math.Max(0, args.Length - funcInfo.Args.Length + 1)) : null;
-                int count = 0;
-                for (int j = funcInfo.Args.Length - 1; j < Math.Max(args.Length, funcInfo.Args.Length); j++)
+                List<object?> values = [];
+                int index = funcInfo.Args.Length - 1;
+
+                // An actual argument that itself is an array is unpacked into multiple trailing arguments
+                // when its elements match the variadic element type.
+                foreach (object? item in VariadicArgs.Unpack(args, index, eleType))
                 {
-                    object? argObj = args.ElementAtOrDefault(j);
+                    object? argObj = item;
                     JsonNode? argJson = argObj as JsonNode;
                     IValueAccess? argNode = argObj as IValueAccess;
 
@@ -619,7 +622,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                     if (argJson != null)
                     {
                         (object? o, Type? _, Type? gen) = arg.ParseValue(argJson, eleType);
-                        argObj = o ?? throw new Exception($"The {j + 1} argument not valid");
+                        argObj = o ?? throw new Exception($"The {index + 1} argument not valid");
                         eleType ??= GetArgType(arg, gen ?? o.GetType());
 
                         if (eleType != null && eleType.IsAssignableTo(typeof(IValueAccess)))
@@ -627,11 +630,11 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                             if (schemaType != null && schemaType is not GenericType)
                             {
                                 var node = schemaType.Create(context);
-                                if (!node.TrySetValue(argJson)) throw new Exception($"The {j + 1} argument not valid");
+                                if (!node.TrySetValue(argJson)) throw new Exception($"The {index + 1} argument not valid");
                                 argObj = node;
                             }
                             else
-                                throw new Exception($"Can't solve the {j + 1} argument type");
+                                throw new Exception($"Can't solve the {index + 1} argument type");
                         }
                     }
                     // AnySchemaNode
@@ -642,23 +645,27 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         else
                         {
                             eleType ??= GetArgType(arg, argNode.Type.GetCsharpType());
-                            argObj = argNode.TryGetValue(eleType!, out var r) ? r : throw new Exception($"The {j + 1} argument not valid");
+                            argObj = argNode.TryGetValue(eleType!, out var r) ? r : throw new Exception($"The {index + 1} argument not valid");
                         }
                     }
                     // object
                     else
                     {
                         eleType ??= GetArgType(arg, argObj.GetType());
-                        argObj = eleType!.TryConvert(argObj, out var r) ? r : throw new Exception($"The {j + 1} argument not valid");
+                        argObj = eleType!.TryConvert(argObj, out var r) ? r : throw new Exception($"The {index + 1} argument not valid");
                     }
 
-                    if (eleType == null) throw new Exception($"The {j + 1} argument not valid");
+                    if (eleType == null) throw new Exception($"The {index + 1} argument not valid");
 
-                    array ??= Array.CreateInstance(eleType.GetElementType() ?? eleType, Math.Max(0, args.Length - j + 1));
-                    array.SetValue(argObj, count++);
+                    values.Add(argObj);
+                    index++;
                 }
-                array ??= Array.CreateInstance(eleType?.GetElementType() ?? eleType ?? typeof(object), 0);
-                callArgs[i] = array.Length == count ? array : array.SliceArray(count);
+
+                eleType ??= typeof(object);
+                Array array = Array.CreateInstance(eleType, values.Count);
+                for (int j = 0; j < values.Count; j++)
+                    array.SetValue(values[j], j);
+                callArgs[i] = array;
             }
         }
         
@@ -744,10 +751,8 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
             object?[] callArgs = new object[cnt];
             for (int i = 0; i < cnt; i++)
             {
-                ArgumentExp? arg =
-                    funcSchema.Args.ElementAtOrDefault(i) ?? (funcSchema.Args.Length > 0 ? funcSchema.Args.Last() : null);
-                FunctionNodeArgument? funcArg =
-                    Args.ElementAtOrDefault(i) ?? (Args.Length > 0 ? Args.Last() : null);
+                ArgumentExp? arg = funcSchema.Args.ElementAtOrDefault(i) ?? (funcSchema.Args.Length > 0 ? funcSchema.Args.Last() : null);
+                FunctionNodeArgument? funcArg = Args.ElementAtOrDefault(i) ?? (Args.Length > 0 ? Args.Last() : null);
 
                 // validate argument
                 object? argObj = args.ElementAtOrDefault(i);

@@ -118,6 +118,7 @@ public sealed class SchemaChatService
             History = history,
             // The runtime merges these with the public SchemaChatOptions.ToolWorkflows.
             ToolWorkflows = request.ToolWorkflows ?? [],
+            NoPublicTool = request.NoPublicTool,
             ModelId = request.ModelId,
             Temperature = request.Temperature,
             MaxOutputTokens = request.MaxTokens,

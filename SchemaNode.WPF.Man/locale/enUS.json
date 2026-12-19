@@ -110,6 +110,7 @@
   "wpf.typedoc.chat.stopped": "Generation stopped.",
   "wpf.typedoc.chat.failed": "The assistant call failed.",
   "wpf.typedoc.chat.toolworkflows": "Tools",
+  "wpf.typedoc.chat.nopublictool": "Do not use public tools",
   "wpf.typedoc.chat.toolworkflows.hint": "Select the functions and workflows callable in this conversation.",
   "wpf.typedoc.chat.toolworkflows.failed": "Could not load the tool list ({0}).",
   "wpf.appdemo.error": "Error: {0}",

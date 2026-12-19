@@ -140,6 +140,8 @@
                 <Border Grid.Row="4" Background="White" BorderBrush="#E1E5EA" BorderThickness="1"
                         Margin="0,6,0,0" Padding="6">
                     <StackPanel>
+                        <CheckBox Margin="0,0,0,4" IsChecked="{Binding NoPublicTool}"
+                                  Content="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.nopublictool}" />
                         <TextBlock FontWeight="SemiBold"
                                    Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.toolworkflows}" />
                         <TextBlock Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,4"
