@@ -74,6 +74,10 @@ public static class ErrorCodes
     [Meta<ErrorCode>(FUNC_ARG_WRONG_TYPE)]
     public const string FUNC_ARG_WRONG_TYPE = "func_arg_wrong_type";
 
+
+    [Meta<ErrorCode>(FUNC_ARG_VARIADIC_MUST_BE_LAST)]
+    public const string FUNC_ARG_VARIADIC_MUST_BE_LAST = "func_arg_variadic_must_be_last";
+
     [Meta<ErrorCode>(FUNC_EXP_NO_NAME)]
     public const string FUNC_EXP_NO_NAME = "func_exp_no_name";
 

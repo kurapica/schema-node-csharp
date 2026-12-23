@@ -85,6 +85,12 @@ public static class SystemReflectWorkflow
                 if (string.IsNullOrWhiteSpace(arg.Name) || string.IsNullOrWhiteSpace(arg.Type)) continue;
                 var fieldType = await context.GetNodeTypeAsync<IValueTypeAccess>(arg.Type).ConfigureAwait(false);
                 if (fieldType == null) continue;
+
+                //Check if the argument is variadic
+                if (arg.GetProperty<Variadic>()?.Value == true)
+                    fieldType = await context.GetArrayNodeTypeAsync(fieldType);
+                if (fieldType == null) continue;
+
                 var entry = new Entry<string> { Value = arg.Name, HasChildren = (isCollection == true || fieldType is not Runtime.ArrayType) && fieldType.HasAccessEntries };
                 entry.SetProperty<Display, LocaleString>(arg.GetProperty<Display>()?.Value ?? arg.Name);
                 first.Add(entry);

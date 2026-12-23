@@ -199,7 +199,11 @@ public class SchemaEditorViewModel : BindableBase, IDisposable
                     return BuiltNode.Missing(LocaleManager.Instance.Get("wpf.typedoc.status.notype"));
 
                 string[] kinds = await SchemaKindCatalog.GetNodeKindsAsync(session.Context).ConfigureAwait(false);
-                return Build(schemaType, session, () => session.Context.ToSchemaJson(schema), schema, kinds);
+
+                // A used type keeps its shape: the built node is marked through the used provider so
+                // the definition fields that cannot change any more can tell it from the upper node.
+                bool used = await IsTypeUsedAsync(session, name).ConfigureAwait(false);
+                return Build(schemaType, session, () => session.Context.ToSchemaJson(schema), schema, kinds, used);
             }
             catch (Exception ex)
             {
@@ -238,6 +242,23 @@ public class SchemaEditorViewModel : BindableBase, IDisposable
 
         NodeSchema[] schemas = await session.Api.GetSchemaAsync([name]).ConfigureAwait(false);
         return SchemaTreeSearch.Find(schemas, name) ?? schemas.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Whether the edited type is already in use. A definition whose type cannot be resolved stays
+    /// editable, so a load failure never blocks the editor.
+    /// </summary>
+    private static async Task<bool> IsTypeUsedAsync(SchemaScreenSession session, string name)
+    {
+        try
+        {
+            SchemaNode.Runtime.NodeType? type = await session.Context.GetNodeTypeAsync(name).ConfigureAwait(false);
+            return type?.IsUsed == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -351,7 +372,9 @@ public class SchemaEditorViewModel : BindableBase, IDisposable
                     seed = MergeEditableDefinitionPayload((JsonObject)schemaJson, currentObject, definitionSource);
                 }
 
-                BuiltNode result = Build(schemaType, session, () => seed, null, kinds);
+                bool used = definitionSource is not null
+                             && await IsTypeUsedAsync(session, definitionSource.FullName).ConfigureAwait(false);
+                BuiltNode result = Build(schemaType, session, () => seed, null, kinds, used);
                 // The rebuilt node is gone; re-apply the same field rule to the new instance.
                 if (definitionSource is not null && result.Node is not null)
                     RestrictDefinition(result.Node, definitionSource);
@@ -532,10 +555,14 @@ public class SchemaEditorViewModel : BindableBase, IDisposable
         SchemaScreenSession session,
         Func<object?> seedFactory,
         NodeSchema? schema,
-        string[]? kinds)
+        string[]? kinds,
+        bool used = false)
     {
         object? seed = seedFactory();
-        IValueAccess? node = seed is null ? type.Create(session.Context) : type.Create(session.Context, seed);
+        IPropertyProvider[] providers = used ? [UsedProvider.Single] : [];
+        IValueAccess? node = seed is null
+            ? type.Create(session.Context, null, null, providers)
+            : type.Create(session.Context, seed, null, providers);
         if (node is null) return new BuiltNode(null, schema, false, null, schema);
 
         try

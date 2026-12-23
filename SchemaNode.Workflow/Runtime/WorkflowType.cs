@@ -321,12 +321,14 @@ public sealed class WorkflowType : NodeType
                             throw new InvalidOperationException($"The workflow {Name} argument {argDef.Name} has no valid array type");
 
                         JsonArray items = [];
-                        for (int j = i; j < (args?.Length ?? 0); j++)
+                        // An actual argument that itself is an array is unpacked into multiple trailing
+                        // arguments, the same way FunctionType.CallAsync unpacks the params arguments.
+                        foreach (object? item in VariadicArgs.Unpack(args, i, arrayType.Element?.GetCsharpType()))
                         {
                             // The empty actual arguments are ignored, the params packing of
                             // FunctionType.CallAsync treats them the same way.
-                            if (args![j]?.ToJsonNode() is { } item && !item.IsEmpty())
-                                items.Add(item);
+                            if (item?.ToJsonNode() is { } json && !json.IsEmpty())
+                                items.Add(json);
                         }
 
                         initArgs[i] = arrayType.Create(wfContext, items)

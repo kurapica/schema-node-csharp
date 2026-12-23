@@ -413,6 +413,25 @@ public abstract class DataNode : IValueAccess, IDisposable
     }
 
     /// <summary>
+    /// Gets the property from the ancestor
+    /// </summary>
+    public T? GetAncestorProperty<T>() where T : class, IProperty
+    {
+        IValueAccess? node = this;
+        while (node is not null)
+        {
+            if (node.GetProperty<T>() is { HasValue: true } prop) return prop;
+            node = node.Parent;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Gets the property value from the ancestor
+    /// </summary>
+    public T? GetAncestorPropertyValue<P, T>() where P : Property<T> => GetAncestorProperty<P>() is { } p ? p.Value : default(T?);
+
+    /// <summary>
     /// Gets the value type declared by the nearest <see cref="Property{T}"/> base of a property ctor.
     /// A property class may inherit through a non-generic intermediate class, for example
     /// EntrySource -> FuncCallProperty -> Property&lt;FuncCall&gt;, so the immediate base
@@ -1158,6 +1177,10 @@ public abstract class DataNode : IValueAccess, IDisposable
     public static IValueAccess CreateNode(ISchemaContext? context, IValueTypeAccess type, Type? nodeType, object? value = null, IValueAccess? parent = null, params IPropertyProvider[] propertyProviders)
     {
         if (nodeType is null || !typeof(IValueAccess).IsAssignableFrom(nodeType))
+            return type.Create(context, value, parent, propertyProviders);
+
+        // an array node type owns elements and can't build a single value node, the shape must match the value type
+        if (DataNodeTypeResolver.IsArrayNodeType(nodeType) && type is not ArrayType)
             return type.Create(context, value, parent, propertyProviders);
 
         ConstructorInfo ctor = _nodeCtors.GetOrAdd(nodeType, static t =>

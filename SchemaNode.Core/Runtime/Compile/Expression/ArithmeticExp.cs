@@ -15,12 +15,12 @@ namespace SchemaNode.Runtime;
 /// <summary>
 /// The arithmetic expression
 /// </summary>
-public record ArithmeticExp(ArithmeticType Type, SchemaExp[] Args, IValueTypeAccess ValueType) : SchemaExp(ValueType);
+public record ArithmeticExp(ArithmeticType Type, SchemaExp[] Args, IValueTypeAccess ValueType, SchemaExp Origin) : SchemaExp(ValueType);
 
 /// <summary>
 /// The transform arithmetic expression
 /// </summary>
-public record TransformArithmeticExp(MethodInfo Method, SchemaExp[] Args, IValueTypeAccess ValueType) : ArithmeticExp(ArithmeticType.Transform, Args, ValueType);
+public record TransformArithmeticExp(MethodInfo Method, SchemaExp[] Args, IValueTypeAccess ValueType, SchemaExp Origin) : ArithmeticExp(ArithmeticType.Transform, Args, ValueType, Origin);
 
 #endregion
 
@@ -42,14 +42,16 @@ public class ArithmeticExpVisitor : IExpVisitor
         
         return Task.FromResult<SchemaExp?>(
             attr.Value == ArithmeticType.Transform
-                ? new TransformArithmeticExp(callExp.Function.MethodInfo, callExp.Args, callExp.ValueType)
-                : new ArithmeticExp(attr.Value, callExp.Args, callExp.ValueType));
+                ? new TransformArithmeticExp(callExp.Function.MethodInfo, callExp.Args, callExp.ValueType, callExp)
+                : new ArithmeticExp(attr.Value, callExp.Args, callExp.ValueType, callExp));
     }
 
     // <inheritdoc/>
     public async Task<Expression?> CompileExpAsync(CompileContext context, SchemaExp exp, Type expectedType)
     {
         if (exp is not ArithmeticExp arithmeticExp) return null;
+        if (arithmeticExp.Args.Any(a => a is UnpackVariadicExp))
+            return await context.CompileSchemaExpAsync(arithmeticExp.Origin, expectedType).ConfigureAwait(false);
         
         // Prepare argument expressions
         List<Expression> argExps = [];

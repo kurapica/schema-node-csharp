@@ -8,6 +8,7 @@ using SchemaNode.Avalonia.View;
 using SchemaNode.Avalonia.View.NodeWrapper;
 using SchemaNode.Context;
 using SchemaNode.Node;
+using SchemaNode.Property.Core;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
 
@@ -43,12 +44,12 @@ public sealed class FunctionDefinitionWrapper : DataNodeWrapper
         SchemaViewRole role)
         : base(node, registry, fieldName, role)
     {
-        FunctionNodeImpl = node as StructNode
+        DefinitionNode = node as StructNode
             ?? throw new ArgumentException($"Node '{node.Type.Name}' is not a function definition.", nameof(node));
 
         _childRole = SchemaViewRole.Field;
 
-        foreach ((StructFieldType field, IValueAccess value) in FunctionNodeImpl.GetFields())
+        foreach ((StructFieldType field, IValueAccess value) in DefinitionNode.GetFields())
         {
             if (value is not DataNode child) continue;
 
@@ -70,6 +71,10 @@ public sealed class FunctionDefinitionWrapper : DataNodeWrapper
             }
         }
 
+        // A used function keeps its signature: the return type is not changeable any more.
+        if (ReturnWrapper is not null && IsUsed)
+            ReturnWrapper.SetForcedReadOnly(true);
+
         if (ArgsNode is not null)
             Track(ArgsNode.Subscribe(_ => RebuildArgumentCards(), immediate: false));
         if (ExpsNode is not null)
@@ -79,8 +84,8 @@ public sealed class FunctionDefinitionWrapper : DataNodeWrapper
         RebuildExpressionCards();
     }
 
-    /// <summary>The typed function definition node.</summary>
-    public StructNode FunctionNodeImpl { get; }
+    /// <summary>The function definition struct node.</summary>
+    public StructNode DefinitionNode { get; }
 
     /// <summary>Fields other than return / args / exps.</summary>
     public BulkObservableCollection<DataNodeWrapper> Others { get; } = new();
@@ -163,8 +168,8 @@ public sealed class FunctionDefinitionWrapper : DataNodeWrapper
             FunctionArgCard card = new(
                 argNode,
                 NodeWrapperFactory.Create(argNode, Registry, "args", _childRole),
-                new RelayCommand(_ => AddArgument(argNode), _ => CanMutate(ArgsNode)),
-                new RelayCommand(_ => RemoveArgument(argNode), _ => CanMutate(ArgsNode)));
+                new RelayCommand(_ => AddArgument(argNode), _ => CanMutateArguments(ArgsNode)),
+                new RelayCommand(_ => RemoveArgument(argNode), _ => CanMutateArguments(ArgsNode)));
 
             ArgCards.Add(card);
             _ = BuildArgumentInputAsync(card, argNode, version);
@@ -263,8 +268,15 @@ public sealed class FunctionDefinitionWrapper : DataNodeWrapper
         element.Dispose();
     }
 
+    /// <summary>Whether the function the definition belongs to is in use, so its shape is fixed.</summary>
+    private bool IsUsed => DefinitionNode.GetAncestorPropertyValue<Used, bool>();
+
     private bool CanMutate(ArrayNode? array)
         => !IsDisposed && array is not null && IsEditable;
+
+    /// <summary>The signature of a used function is fixed: arguments can no longer be added or removed.</summary>
+    private bool CanMutateArguments(ArrayNode? array)
+        => CanMutate(array) && !IsUsed;
 
     private void SchedulePreview()
     {

@@ -7,6 +7,7 @@ using System.Windows.Input;
 using SchemaNode.Context;
 using SchemaNode.Enum;
 using SchemaNode.Node;
+using SchemaNode.Property.Core;
 using SchemaNode.Property.Function;
 using SchemaNode.Runtime;
 using SchemaNode.WPF.View;
@@ -32,14 +33,17 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 {
     private readonly List<IDisposable> _subscriptions = [];
     private StructWrapper? _wrapper;
-    private FunctionNode? _functionNode;
+    private StructNode? _definition;
+    private IValueAccess? _returnField;
+    private ArrayNode? _argsField;
+    private ArrayNode? _expsField;
     private int _generation;
     private int _calcVersion;
     private bool _disposed;
 
     public FunctionSchemaView()
     {
-        AddArgumentCommand = new RelayCommand(AddArgument, () => IsEditable);
+        AddArgumentCommand = new RelayCommand(AddArgument, () => CanMutateArguments);
         AddExpressionCommand = new RelayCommand(AddExpression, () => IsEditable);
 
         InitializeComponent();
@@ -72,6 +76,12 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private bool IsEditable => !_disposed && _wrapper?.IsEditable == true;
 
+    /// <summary>Whether the function the definition belongs to is in use, so its shape is fixed.</summary>
+    private bool IsUsed => _definition?.GetAncestorPropertyValue<Used, bool>() == true;
+
+    /// <summary>The signature of a used function is fixed: arguments can no longer be added or removed.</summary>
+    private bool CanMutateArguments => IsEditable && !IsUsed;
+
     #region Attach / detach
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -85,29 +95,37 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
         Detach();
         _disposed = false;
         _wrapper = wrapper;
-        _functionNode = wrapper?.Node as FunctionNode;
+        // The function definition is a plain struct node, the return / args / exps fields are
+        // resolved structurally so no function specific node type is required.
+        _definition = wrapper?.Node as StructNode;
+        _returnField = _definition?.GetAccessValue("return");
+        _argsField = _definition?.GetAccessValue("args") as ArrayNode;
+        _expsField = _definition?.GetAccessValue("exps") as ArrayNode;
 
-        ReturnWrapper = _wrapper is null || _functionNode?.ReturnField is null
+        ReturnWrapper = _wrapper is null || _returnField is null
             ? null
-            : _wrapper.Children.FirstOrDefault(child => child.Node == _functionNode.ReturnField);
+            : _wrapper.Children.FirstOrDefault(child => child.Node == _returnField);
+        // A used function keeps its signature: the return type is not changeable any more.
+        if (ReturnWrapper is not null && IsUsed)
+            ReturnWrapper.SetForcedReadOnly(true);
         Raise(nameof(ReturnWrapper));
         RaiseCommandStates();
 
-        if (_wrapper is null || _functionNode is null) return;
+        if (_wrapper is null || _definition is null) return;
 
         foreach (DataNodeWrapper child in _wrapper.Children)
         {
-            if (child.Node == _functionNode.ReturnField
-                || child.Node == _functionNode.ArgsField
-                || child.Node == _functionNode.ExpsField)
+            if (child.Node == _returnField
+                || child.Node == _argsField
+                || child.Node == _expsField)
                 continue;
             Others.Add(child);
         }
 
-        _subscriptions.Add(_functionNode.Subscribe(_ => OnFunctionChanged()));
-        if (_functionNode.ArgsField is { } args)
+        _subscriptions.Add(_definition.Subscribe(_ => OnFunctionChanged()));
+        if (_argsField is { } args)
             _subscriptions.Add(args.Subscribe(_ => SyncCards(force: false)));
-        if (_functionNode.ExpsField is { } exps)
+        if (_expsField is { } exps)
             _subscriptions.Add(exps.Subscribe(_ => SyncCards(force: false)));
 
         SyncCards(force: true);
@@ -144,7 +162,10 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
         ReturnWrapper = null;
         Raise(nameof(ReturnWrapper));
         _wrapper = null;
-        _functionNode = null;
+        _definition = null;
+        _returnField = null;
+        _argsField = null;
+        _expsField = null;
         RaiseCommandStates();
     }
 
@@ -193,8 +214,8 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
             return;
         }
 
-        List<DataNode> argNodes = ReadElements(_functionNode?.ArgsField);
-        List<DataNode> expNodes = ReadElements(_functionNode?.ExpsField);
+        List<DataNode> argNodes = ReadElements(_argsField);
+        List<DataNode> expNodes = ReadElements(_expsField);
 
         bool argsChanged = force || ArgCards.Count != argNodes.Count
                            || ArgCards.Select((card, index) => card.Arg.Node == argNodes[index]).Any(same => !same);
@@ -212,15 +233,15 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
             foreach (DataNode element in argNodes)
             {
-                if (element is not FuncArgNode arg) continue;
+                if (element is not StructNode arg) continue;
                 DataNodeWrapper child = NodeWrapperFactory.Create(element, _wrapper!.Registry, "args", _wrapper.Role);
                 FunctionArgCard card = new(
                     child,
                     arg.GetAccessValue("name")?.GetValue<string>() ?? string.Empty,
                     arg.GetAccessValue("type")?.GetValue<string>() ?? string.Empty,
                     arg.GetPropertyValue<Variadic, bool>(),
-                    new RelayCommand(() => AddArgumentAfter(element), () => IsEditable),
-                    new RelayCommand(() => RemoveArgument(element), () => IsEditable));
+                    new RelayCommand(() => AddArgumentAfter(element), () => CanMutateArguments),
+                    new RelayCommand(() => RemoveArgument(element), () => CanMutateArguments));
                 ArgCards.Add(card);
                 _ = BuildDemoNodeAsync(card, generation);
             }
@@ -250,15 +271,14 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private void AddArgument()
     {
-        if (!IsEditable) return;
-        _functionNode?.ArgsField?.AddRow();
+        if (!CanMutateArguments) return;
+        _argsField?.AddRow();
     }
 
     private void AddArgumentAfter(DataNode element)
     {
-        if (!IsEditable) return;
-        ArrayNode? args = _functionNode?.ArgsField;
-        if (args is null) return;
+        if (!CanMutateArguments) return;
+        if (_argsField is not { } args) return;
 
         int index = args.IndexOf(element);
         args.AddRow(index >= 0 ? index + 1 : null);
@@ -266,9 +286,8 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private void RemoveArgument(DataNode element)
     {
-        if (!IsEditable) return;
-        ArrayNode? args = _functionNode?.ArgsField;
-        if (args is null) return;
+        if (!CanMutateArguments) return;
+        if (_argsField is not { } args) return;
 
         DeleteElement(args, element);
     }
@@ -276,14 +295,13 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
     private void AddExpression()
     {
         if (!IsEditable) return;
-        _functionNode?.ExpsField?.AddRow();
+        _expsField?.AddRow();
     }
 
     private void AddExpressionAfter(DataNode element)
     {
         if (!IsEditable) return;
-        ArrayNode? exps = _functionNode?.ExpsField;
-        if (exps is null) return;
+        if (_expsField is not { } exps) return;
 
         int index = exps.IndexOf(element);
         exps.AddRow(index >= 0 ? index + 1 : null);
@@ -292,8 +310,7 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
     private void RemoveExpression(DataNode element)
     {
         if (!IsEditable) return;
-        ArrayNode? exps = _functionNode?.ExpsField;
-        if (exps is null) return;
+        if (_expsField is not { } exps) return;
 
         DeleteElement(exps, element);
     }
@@ -313,8 +330,8 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private string BuildShape()
     {
-        if (_functionNode?.ArgsField is not { } args) return string.Empty;
-        return string.Join("|", args.OfType<FuncArgNode>().Select(arg =>
+        if (_argsField is not { } args) return string.Empty;
+        return string.Join("|", args.OfType<StructNode>().Select(arg =>
         {
             string? type = arg.GetAccessValue("type")?.GetValue<string>();
             bool variadic = arg.GetPropertyValue<Variadic, bool>();
@@ -324,15 +341,15 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private void UpdateArgumentNames()
     {
-        if (_functionNode?.ArgsField is not { } args) return;
-        List<FuncArgNode> nodes = args.OfType<FuncArgNode>().ToList();
+        if (_argsField is not { } args) return;
+        List<StructNode> nodes = args.OfType<StructNode>().ToList();
         for (int i = 0; i < nodes.Count && i < ArgCards.Count; i++)
             ArgCards[i].Name = nodes[i].GetAccessValue("name")?.GetValue<string>() ?? string.Empty;
     }
 
     private async Task BuildDemoNodeAsync(FunctionArgCard card, int generation)
     {
-        if (_functionNode?.Context is not SchemaContext context || string.IsNullOrWhiteSpace(card.TypeName))
+        if (_definition?.Context is not SchemaContext context || string.IsNullOrWhiteSpace(card.TypeName))
             return;
 
         try
@@ -367,7 +384,7 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private async void CalculateSoon()
     {
-        if (_disposed || _functionNode is null)
+        if (_disposed || _definition is null)
             return;
         if (!Dispatcher.CheckAccess())
         {
@@ -394,7 +411,7 @@ public partial class FunctionSchemaView : UserControl, INotifyPropertyChanged
 
     private async Task CalculateAsync(int generation)
     {
-        if (_functionNode?.Context is not SchemaContext context)
+        if (_definition?.Context is not SchemaContext context)
             return;
 
         JsonObject data = new();

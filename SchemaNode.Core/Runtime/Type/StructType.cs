@@ -290,7 +290,7 @@ public sealed class StructType: ValueType, IRelationProvider, INodeTypeReLoadHan
     public override IValueAccess Create(ISchemaContext? context, object? value = null, IValueAccess? parent = null, params IPropertyProvider[] propertyProviders)
     {
         System.Type? nodeType = (context as SchemaContext)?.FullMode == true
-            ? Schema?.Type?.GetMetaProperty<DataNodeType>()?.Value
+            ? DataNodeTypeResolver.GetDeclared(Schema?.Type, false)
             : null;
 
         return nodeType is null

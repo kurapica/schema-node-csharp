@@ -17,7 +17,7 @@ namespace SchemaNode.Node;
 /// </summary>
 public class StructNode : DataNode
 {
-    private readonly IValueAccess[] _fields;
+    private readonly List<IValueAccess> _fields;
     private object? _csharpObject;
     private JsonObject? _original;
     private Dictionary<string, List<RelationInfo>>? _fieldRelations;
@@ -38,12 +38,15 @@ public class StructNode : DataNode
         : base(context, type, null, parent, propertyProviders)
     {
         // init fields, the field declared node type is only used in full mode
-        _fields = type.GetFields().Select(p =>
+        // the fields are created and added one by one, so a field can resolve the fields declared before it
+        StructFieldType[] declaredFields = type.GetFields().ToArray();
+        _fields = new List<IValueAccess>(declaredFields.Length);
+        foreach (StructFieldType p in declaredFields)
         {
             Runtime.ValueType fieldType = p.Type ?? throw new Exception($"The struct {type.Name}'s field {p.Name} has not valid value type");
             System.Type? nodeType = FullMode ? p.Property?.GetMetaProperty<DataNodeType>()?.Value : null;
-            return DataNode.CreateNode(context, fieldType, nodeType, null, this, p);
-        }).ToArray();
+            _fields.Add(DataNode.CreateNode(context, fieldType, nodeType, null, this, p));
+        }
 
         if (value is not null)
         {
@@ -511,7 +514,7 @@ public class StructNode : DataNode
     {
         // snapshot is required because the type may attach new fields while a field is cloned
         StructFieldType[] fieldTypes = ((StructType)Type).GetFields().ToArray();
-        int count = Math.Min(Math.Min(fieldTypes.Length, _fields.Length), clone._fields.Length);
+        int count = Math.Min(Math.Min(fieldTypes.Length, _fields.Count), clone._fields.Count);
         for (int i = 0; i < count; i++)
             clone.ReplaceField(i, context is null || _fields[i] is not DataNode field ? _fields[i].Clone() : field.Clone(context));
 
@@ -642,7 +645,7 @@ public class StructNode : DataNode
         StructFieldType? structField = node.Name is { } nodeName ? structType?.GetField(nodeName) : null;
         if (structField is null) return;
 
-        int index = Array.IndexOf(_fields, node);
+        int index = _fields.IndexOf(node);
         if (index < 0) return;
 
         Runtime.ValueType? type;

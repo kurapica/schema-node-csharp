@@ -1,5 +1,4 @@
 using SchemaNode.Context;
-using SchemaNode.Enum;
 using SchemaNode.Property.Common;
 using SchemaNode.Property.Core;
 using SchemaNode.Property.Function;
@@ -28,13 +27,13 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
     private readonly List<StructNode> _args = [];
     private readonly StructType _argType;
     private FuncCallVarNode? _varArg;
-    private FunctionType? _funcType;
-    private IValueAccess? _return;
-    private ApplyMode? _mode;
     private JsonArray? _initData;
     private JsonArray? _original;
     private Subject<(IValueAccess, int)>? _argCountOb;
     private int _preColIdx = -1;
+    private FunctionNodeArgument[] _funcArgs = [];
+    private bool _enableCollection = false;
+    private IRelation[] _relations = [];
 
     #endregion
 
@@ -57,11 +56,11 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
     /// <summary>
     /// Refresh the function call arguments with the given apply mode and function type
     /// </summary>
-    public void RefreshFuncCall(ApplyMode? mode, FunctionType? funcType)
+    public void BindingArguments(FunctionNodeArgument[] args, bool enableCollectionSelect = false, IRelation[]? relations = null)
     {
-        if (mode == _mode && funcType == _funcType) return;
-        _funcType = funcType;
-        _mode = mode;
+        _funcArgs = args;
+        _enableCollection = enableCollectionSelect;
+        _relations = relations ?? [];
         RebuildArgs();
     }
 
@@ -233,7 +232,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         FuncCallArgsNode clone = new(null, Type, BuildJsonArray(), null, PropertyProviders.ToArray());
         clone._original = _original?.DeepClone() as JsonArray;
         // restore the function binding, otherwise the cloned arguments stay unmaterialized
-        clone.RefreshFuncCall(_mode, _funcType);
+        clone.BindingArguments(_funcArgs, _enableCollection, _relations);
         return clone;
     }
 
@@ -243,7 +242,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         FuncCallArgsNode clone = new(context, Type, BuildJsonArray(), null, PropertyProviders.ToArray());
         clone._original = _original?.DeepClone() as JsonArray;
         // restore the function binding, otherwise the cloned arguments stay unmaterialized
-        clone.RefreshFuncCall(_mode, _funcType);
+        clone.BindingArguments(_funcArgs, _enableCollection, _relations);
         return clone;
     }
 
@@ -300,9 +299,6 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         if (base.GetAccessValue(path, node) is { } v) return v;
         if (string.IsNullOrEmpty(path)) return null;
 
-        if (path.Equals(FUNC_RETURN, StringComparison.OrdinalIgnoreCase))
-            return _return ??= Parent?.GetAccessValue(FUNC_RETURN);
-
         string[] paths = path.Split('.', 2, StringSplitOptions.RemoveEmptyEntries);
         if (paths[0].Equals(ARRAY_ELEMENT, StringComparison.OrdinalIgnoreCase))
         {
@@ -313,10 +309,13 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         }
 
         DataNode? arg = At(paths[0]);
-        if (arg is null) return null;
-        if (arg is FuncCallVarNode)
-            return paths.Length <= 1 ? arg : null; // only support direct access for variadic argument
-        return paths.Length <= 1 ? arg : arg.GetAccessValue(paths[1]);
+        if (arg is not null)
+        {
+            if (arg is FuncCallVarNode)
+                return paths.Length <= 1 ? arg : null; // only support direct access for variadic argument
+            return paths.Length <= 1 ? arg : arg.GetAccessValue(paths[1]);
+        }
+        return Parent?.GetAccessValue(path); // use parent access for default like FUNC_RETURN, maybe changed later
     }
 
     #endregion
@@ -389,15 +388,13 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
         _varArg = null;
         _preColIdx = -1;
 
-        if (_funcType is null || _funcType.IsGeneric) return;
-
         _initData = null;
 
         // Entry source provider
         (IValueAccess? defineNode, FuncCall? replace) = FindDefineNode();
-        for (int i = 0; i < _funcType.Args.Length; i++)
+        for (int i = 0; i < _funcArgs.Length; i++)
         {
-            FunctionNodeArgument arg = _funcType.Args[i];
+            FunctionNodeArgument arg = _funcArgs[i];
             string argName = GetArgName(arg);
 
             if (arg.Variadic == true)
@@ -420,10 +417,10 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
                     varArg.RecordSubscription(varArg.Subscribe(_ => WriteBackRawValue()), varArg);
                 }
                 _varArg = varArg;
+                varArg.SetCollectionSelectable(_enableCollection, _enableCollection);
 
-                if (_mode != ApplyMode.Call)
+                if (_enableCollection)
                 {
-                    varArg.SetCollectionSelectable(true);
                     if (FullMode)
                         varArg.RecordSubscription(varArg.Subscribe(_item => { _ = RefreshArgTypesAsync(); }), varArg);
                 }
@@ -441,7 +438,7 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
                 if (FullMode)
                     argNode.RecordSubscription(argNode.Subscribe(_ => WriteBackRawValue()), argNode);
 
-                if (_mode != ApplyMode.Call)
+                if (_enableCollection)
                 {
                     IValueAccess? source = argNode.GetAccessValue("source");
                     if (defineNode is not null)
@@ -462,9 +459,9 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
 
         // attach the function relations
         foreach (StructNode arg in _args)
-            ApplyFuncRelations(arg);
+            ApplyRelations(arg);
         if (_varArg is not null)
-            ApplyFuncRelations(_varArg);
+            ApplyRelations(_varArg);
 
         OnNextArgs();
     }
@@ -531,21 +528,21 @@ public class FuncCallArgsNode : DataNode, IEnumerable<StructNode>
 
         _preColIdx = colIdx;
         if (colIdx >= 0 && colIdx < _args.Count)
-            _varArg?.SetCollectionSelectable(false);
+            _varArg?.SetCollectionSelectable(_enableCollection, false);
         else if (colIdx < 0)
-            _varArg?.SetCollectionSelectable(true);
+            _varArg?.SetCollectionSelectable(_enableCollection, true);
     }
 
-    private void ApplyFuncRelations(DataNode arg)
+    private void ApplyRelations(DataNode arg)
     {
         string? name = arg.Name?.ToLowerInvariant();
-        if (string.IsNullOrEmpty(name) || _funcType is null) return;
+        if (string.IsNullOrEmpty(name)) return;
 
-        List<IRelation> relations = _funcType.GetRelations()
+        var relations = _relations
             .Where(r => r.Target.Equals(name, StringComparison.OrdinalIgnoreCase)
                         || r.Target.StartsWith($"{name}.", StringComparison.OrdinalIgnoreCase))
-            .ToList<IRelation>();
-        if (relations.Count == 0) return;
+            .ToArray();
+        if (relations.Length == 0) return;
 
         RelationInfo info = new() { Owner = this };
         info.Relations.AddRange(relations);

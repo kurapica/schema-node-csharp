@@ -13,6 +13,7 @@ using SchemaNode.Property.Core;
 using SchemaNode.Runtime;
 using JsonNode = System.Text.Json.Nodes.JsonNode;
 using SchemaNode.Property;
+using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Utility;
 

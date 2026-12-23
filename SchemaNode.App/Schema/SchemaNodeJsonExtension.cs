@@ -19,23 +19,6 @@ public static class SchemaNodeJsonExtension
     public static JsonSerializerOptions GetSerializerOptions() => JsonOptions.GetJsonOptions(false);
 
     /// <summary>
-    /// Parses a node schema JSON object with the SchemaNode serializer configuration.
-    /// </summary>
-    /// <returns>The parsed schema, or <see langword="null"/> when the JSON is not a node schema.</returns>
-    public static NodeSchema? ParseNodeSchema(this SchemaContext context, JsonNode? node)
-    {
-        if (node is not JsonObject) return null;
-        try
-        {
-            return context.FromJsonRequest<NodeSchema>(node.ToJsonString());
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
     /// Converts a node schema to its normalized JSON representation. Runtime-only fields are
     /// removed and extension properties are flattened.
     /// </summary>
