@@ -1,4 +1,3 @@
-using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Node;
 using SchemaNode.Schema;
