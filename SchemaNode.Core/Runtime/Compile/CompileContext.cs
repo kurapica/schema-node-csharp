@@ -49,7 +49,7 @@ public class CompileContext(SchemaContext context, FunctionType function)
 
     /// <summary>
     /// The schema context
-    /// </summary>
+    /// </summary> 
     public readonly SchemaContext Context = context;
     
     /// <summary>
