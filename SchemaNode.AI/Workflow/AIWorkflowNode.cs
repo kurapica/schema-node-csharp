@@ -59,11 +59,24 @@ public sealed class AIWorkflowNode<T>
     /// </summary>
     /// <param name="context">The workflow context.</param>
     /// <param name="session">The node session, or null on the first call.</param>
-    /// <param name="prompt">Optional text bound to the node's <c>prompt</c> argument.</param>
+    /// <param name="prompts">
+    /// Prompt sources for this call. When null the prompt sources from the node settings are used.
+    /// </param>
+    /// <param name="tools">
+    /// Tools exposed to the model for this call. When null the tools from the node settings are used.
+    /// </param>
+    /// <param name="noPublicTool">
+    /// Whether the public tools are hidden for this call. When null the value from the node settings
+    /// is used.
+    /// </param>
     /// <returns>The updated session.</returns>
     public async Task<AIWorkflowSession?> ProcessAsync(
         WorkflowContext context,
-        AIWorkflowSession? session)
+        AIWorkflowSession? session,
+        AIWorkflowPromptSource[]? prompts = null,
+        [Meta<SchemaType>(typeof(AIToolType))] string[]? tools = null,
+        bool? noPublicTool = null
+        )
     {
         session ??= new AIWorkflowSession();
         AIWorkflowSettings settings = Settings ?? new AIWorkflowSettings();
@@ -85,7 +98,12 @@ public sealed class AIWorkflowNode<T>
             return session;
         }
 
-        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(context, settings);
+        // The call arguments win over the node settings so a workflow can pass its runtime input
+        // (for example all parameters of a single AI node workflow) straight through. A missing
+        // argument falls back to the matching settings value.
+        (List<string> blocks, List<AIChatDataBlock> data) = BuildPromptBlocks(
+            context,
+            (prompts ?? []).Concat(settings.Prompts ?? []).DistinctBy(p => p.Label).ToArray());
 
         // Record this node's hosting workflow for the whole turn. The runtime hides it from the
         // implicit public tools but lets this node name it explicitly to recurse, and the chain is
@@ -103,8 +121,8 @@ public sealed class AIWorkflowNode<T>
                 Data = data,
                 // The runtime merges these with the built-in tools and the host options unless
                 // NoPublicTool is enabled, in which case only the tools above are used.
-                ToolWorkflows = settings.Tools ?? [],
-                NoPublicTool = settings.NoPublicTool,
+                ToolWorkflows = (tools ?? []).Concat(settings.Tools ?? []).Distinct().ToArray(),
+                NoPublicTool = noPublicTool == true || settings.NoPublicTool,
                 JsonOutput = PayloadType is SchemaNode.Runtime.StructType or SchemaNode.Runtime.ArrayType,
             };
 
@@ -222,12 +240,12 @@ public sealed class AIWorkflowNode<T>
 
     private static (List<string> Text, List<AIChatDataBlock> Data) BuildPromptBlocks(
         WorkflowContext context,
-        AIWorkflowSettings settings)
+        IEnumerable<AIWorkflowPromptSource> prompts)
     {
         List<string> blocks = [];
         List<AIChatDataBlock> data = [];
 
-        foreach (AIWorkflowPromptSource source in settings.Prompts ?? [])
+        foreach (AIWorkflowPromptSource source in prompts)
         {
             switch (source.Kind)
             {

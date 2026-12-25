@@ -68,6 +68,7 @@ public static class Constant
     public const string SCHEMA_KIND_NODE_PROPERTY = "node.property";
     public const string SCHEMA_KIND_NODE_RELATION = "node.relation";
     public const string SCHEMA_KIND_NODE_FUNC_ARG = "node.function.arg";
+    public const string SCHEMA_KIND_NODE_FUNC_ARG_USAGE = "node.function.arg.usage";
     public const string SCHEMA_KIND_NODE_ENTRY = "node.entry";
 
     internal const int SCHEMA_KIND_ORDER_NODE = 0;

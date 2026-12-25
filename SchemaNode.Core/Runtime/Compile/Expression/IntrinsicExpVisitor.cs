@@ -64,6 +64,11 @@ public record NullExp(IValueTypeAccess ValueType) : SchemaExp(ValueType);
 /// <param name="ValueType">The schema type</param>
 public record FieldAccessExp(SchemaExp Owner, string FieldName, IValueTypeAccess ValueType, ConstantExp? Default = null) : SchemaExp(ValueType);
 
+/// <summary>
+/// The variadic unpack expression
+/// </summary>
+public record UnpackVariadicExp(SchemaExp Array) : SchemaExp(Array.ValueType is ArrayType arr ? arr.Element! : Array.ValueType);
+
 #endregion
 
 /// <summary>

@@ -16,11 +16,6 @@ using SchemaNode.Schema.Provider;
 using SchemaNode.Struct;
 using static SchemaNode.Utility.Constant;
 
-// ReSharper disable InconsistentNaming
-// ReSharper disable UnusedMember.Local
-// ReSharper disable UnusedAutoPropertyAccessor.Global
-// ReSharper disable MemberCanBePrivate.Global
-
 namespace SchemaNode.Runtime;
 
 /// <summary>
@@ -98,16 +93,16 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
 
         return null;
     }
-    
+
     #endregion
-        
+
     #region Implementation
-    
+
     /// <inheritdoc />
     public override async Task LoadAsync(SchemaContext context, CancellationToken token = default)
     {
         FunctionSchema? func = GetProperty<FunctionProperty>()?.Value;
-        
+
         // Status
         if (func == null)
         {
@@ -128,7 +123,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
             return;
         }
         Return = retType;
-        
+
         // Data
         Args = func.Args?.Select(a => (FunctionNodeArgument)a).ToArray() ?? [];
         Exps = func.Exps.Select(e => (FunctionNodeExpression)e).ToArray();
@@ -138,8 +133,9 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
 
         // Argument types
         HashSet<string> existNames = [];
-        foreach (FunctionNodeArgument arg in Args)
+        for (int i = 0; i < Args.Length; i++)
         {
+            var arg = Args[i];
             if (string.IsNullOrWhiteSpace(arg.Name))
             {
                 Error ??= ErrorCodes.FUNC_ARG_NO_NAME;
@@ -152,10 +148,15 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
             }
 
             arg.ValueType = !string.IsNullOrWhiteSpace(arg.Type) ? await context.GetNodeTypeAsync<ValueType>(arg.Type, Generics, GenericParams, token: token).ConfigureAwait(false) : null;
-
             if (arg.ValueType == null || arg.ValueType is GenericType && !IsSystemCall)
             {
                 Error ??= ErrorCodes.FUNC_ARG_WRONG_TYPE;
+                return;
+            }
+
+            if (arg.Variadic == true && i != Args.Length - 1)
+            {
+                Error ??= ErrorCodes.FUNC_ARG_VARIADIC_MUST_BE_LAST;
                 return;
             }
         }
@@ -605,11 +606,14 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 Type? eleType = GetArgType(arg);
                 eleType = eleType?.GetElementType() ?? eleType;
                 ValueType? schemaType = argInfo.ValueType;
-                Array? array = eleType != null ? Array.CreateInstance(eleType, Math.Max(0, args.Length - funcInfo.Args.Length + 1)) : null;
-                int count = 0;
-                for (int j = funcInfo.Args.Length - 1; j < Math.Max(args.Length, funcInfo.Args.Length); j++)
+                List<object?> values = [];
+                int index = funcInfo.Args.Length - 1;
+
+                // An actual argument that itself is an array is unpacked into multiple trailing arguments
+                // when its elements match the variadic element type.
+                foreach (object? item in VariadicArgs.Unpack(args, index, eleType))
                 {
-                    object? argObj = args.ElementAtOrDefault(j);
+                    object? argObj = item;
                     JsonNode? argJson = argObj as JsonNode;
                     IValueAccess? argNode = argObj as IValueAccess;
 
@@ -619,7 +623,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                     if (argJson != null)
                     {
                         (object? o, Type? _, Type? gen) = arg.ParseValue(argJson, eleType);
-                        argObj = o ?? throw new Exception($"The {j + 1} argument not valid");
+                        argObj = o ?? throw new Exception($"The {index + 1} argument not valid");
                         eleType ??= GetArgType(arg, gen ?? o.GetType());
 
                         if (eleType != null && eleType.IsAssignableTo(typeof(IValueAccess)))
@@ -627,11 +631,11 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                             if (schemaType != null && schemaType is not GenericType)
                             {
                                 var node = schemaType.Create(context);
-                                if (!node.TrySetValue(argJson)) throw new Exception($"The {j + 1} argument not valid");
+                                if (!node.TrySetValue(argJson)) throw new Exception($"The {index + 1} argument not valid");
                                 argObj = node;
                             }
                             else
-                                throw new Exception($"Can't solve the {j + 1} argument type");
+                                throw new Exception($"Can't solve the {index + 1} argument type");
                         }
                     }
                     // AnySchemaNode
@@ -642,23 +646,27 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                         else
                         {
                             eleType ??= GetArgType(arg, argNode.Type.GetCsharpType());
-                            argObj = argNode.TryGetValue(eleType!, out var r) ? r : throw new Exception($"The {j + 1} argument not valid");
+                            argObj = argNode.TryGetValue(eleType!, out var r) ? r : throw new Exception($"The {index + 1} argument not valid");
                         }
                     }
                     // object
                     else
                     {
                         eleType ??= GetArgType(arg, argObj.GetType());
-                        argObj = eleType!.TryConvert(argObj, out var r) ? r : throw new Exception($"The {j + 1} argument not valid");
+                        argObj = eleType!.TryConvert(argObj, out var r) ? r : throw new Exception($"The {index + 1} argument not valid");
                     }
 
-                    if (eleType == null) throw new Exception($"The {j + 1} argument not valid");
+                    if (eleType == null) throw new Exception($"The {index + 1} argument not valid");
 
-                    array ??= Array.CreateInstance(eleType.GetElementType() ?? eleType, Math.Max(0, args.Length - j + 1));
-                    array.SetValue(argObj, count++);
+                    values.Add(argObj);
+                    index++;
                 }
-                array ??= Array.CreateInstance(eleType?.GetElementType() ?? eleType ?? typeof(object), 0);
-                callArgs[i] = array.Length == count ? array : array.SliceArray(count);
+
+                eleType ??= typeof(object);
+                Array array = Array.CreateInstance(eleType, values.Count);
+                for (int j = 0; j < values.Count; j++)
+                    array.SetValue(values[j], j);
+                callArgs[i] = array;
             }
         }
         
@@ -738,16 +746,26 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
 
             // Argument validation
             FunctionTypeSchema funcSchema = await context.VisitFunctionTypeAsync<TC>(this).ConfigureAwait(false);
+
+            // The last declared argument may be variadic, its trailing arguments are unpacked and merged
+            int variadicIdx = isCall && Args.Length > 0 && Args[^1].Variadic == true ? Args.Length - 1 : -1;
+            Type? variadicEleType = null;
+            ValueType? variadicSchemaType = null;
+            List<object?> variadicArgs = [];
+            if (variadicIdx >= 0 && funcSchema.Args.FirstOrDefault(a => a.Index == variadicIdx) is { } variadicArg)
+            {
+                IValueTypeAccess? eleType = variadicArg.ValueType is ArrayType variadicArray ? variadicArray.Element : variadicArg.ValueType;
+                variadicSchemaType = eleType as ValueType;
+                variadicEleType = eleType?.GetCsharpType();
+            }
             
             // parse parameters
             int cnt = Math.Max(funcSchema.Args.Length, args.Length);
             object?[] callArgs = new object[cnt];
             for (int i = 0; i < cnt; i++)
             {
-                ArgumentExp? arg =
-                    funcSchema.Args.ElementAtOrDefault(i) ?? (funcSchema.Args.Length > 0 ? funcSchema.Args.Last() : null);
-                FunctionNodeArgument? funcArg =
-                    Args.ElementAtOrDefault(i) ?? (Args.Length > 0 ? Args.Last() : null);
+                ArgumentExp? arg = funcSchema.Args.ElementAtOrDefault(i) ?? (funcSchema.Args.Length > 0 ? funcSchema.Args.Last() : null);
+                FunctionNodeArgument? funcArg = Args.ElementAtOrDefault(i) ?? (Args.Length > 0 ? Args.Last() : null);
 
                 // validate argument
                 object? argObj = args.ElementAtOrDefault(i);
@@ -760,6 +778,20 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 if (arg is null || funcArg is null)
                 {
                     callArgs[i] = argObj;
+                    continue;
+                }
+
+                // Variadic arguments, an array value is unpacked into the trailing arguments
+                if (i >= variadicIdx && variadicIdx >= 0)
+                {
+                    if (argObj != null && (argJson == null || !argJson.IsEmpty()) && argNode is not { IsEmpty: true })
+                    {
+                        foreach (object? item in VariadicArgs.Unpack([argObj], 0, variadicEleType))
+                        {
+                            if (item == null || item is IValueAccess { IsEmpty: true }) continue;
+                            variadicArgs.Add(ConvertVariadicArg(item));
+                        }
+                    }
                     continue;
                 }
 
@@ -785,6 +817,19 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
 
                 // Parse argument
                 var eleType = funcArg.Variadic == true && arg.ValueType is ArrayType arrType ? arrType.Element?.GetCsharpType() :  arg.ValueType.GetCsharpType();
+
+                // The declared type may still depend on an unsolved generic parameter, for example
+                // IEnumerable<T>, which is erased to IEnumerable<object> here. Converting the argument with
+                // that erased type hides the real element type and pins the generic argument to object.
+                // The argument node knows its concrete element type, so keep the same container shape and
+                // take the element type from the node instead.
+                if (argNode != null && IsGenericDependent(arg.ValueType) && eleType is { IsGenericType: true })
+                {
+                    Type? nodeType = argNode.Type.GetCsharpType();
+                    if (nodeType is { IsGenericType: true } &&
+                        nodeType.GetGenericTypeDefinition() == eleType.GetGenericTypeDefinition())
+                        eleType = nodeType;
+                }
 
                 // indicate the array
                 if (!isCall && arg.ValueType is not ArrayType &&
@@ -876,12 +921,55 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
                 }
             }
             
+            // The variadic arguments are merged, a compiled function accepts them as one array while
+            // a system function takes the trailing arguments one by one
+            if (variadicIdx >= 0)
+            {
+                if (IsSystemCall)
+                {
+                    callArgs = [.. callArgs.Take(variadicIdx), .. variadicArgs];
+                }
+                else
+                {
+                    Array merged = Array.CreateInstance(variadicEleType ?? typeof(object), variadicArgs.Count);
+                    for (int k = 0; k < variadicArgs.Count; k++)
+                        merged.SetValue(variadicArgs[k], k);
+                    callArgs = [.. callArgs.Take(variadicIdx), merged];
+                }
+            }
+            
             // All custom function use context
             if (!IsSystemCall)
             {
                 callArgs = callArgs.Prepend(context).ToArray();
                 if (arrayIdx >= 0)
                     arrayIdx++;
+            }
+
+            // Converts the trailing argument value to the element type of the variadic argument
+            object? ConvertVariadicArg(object? item)
+            {
+                if (variadicEleType == null) return item;
+
+                // Schema node element
+                if (variadicEleType.IsAssignableTo(typeof(IValueAccess)))
+                {
+                    if (item is IValueAccess) return item;
+                    if (variadicSchemaType?.Create(context) is { } node && node.TrySetValue(item)) return node;
+                    throw new Exception($"The {variadicIdx + 1} argument must be provided and valid");
+                }
+
+                // Node value
+                if (item is IValueAccess dataNode)
+                {
+                    return dataNode.TryGetValue(variadicEleType, out object? nodeValue)
+                        ? nodeValue
+                        : throw new Exception($"The {variadicIdx + 1} argument must be provided and valid");
+                }
+
+                return variadicEleType.TryConvert(item, out object? value)
+                    ? value
+                    : throw new Exception($"The {variadicIdx + 1} argument must be provided and valid");
             }
 
             // Lazy array access yields nodes; custom compiled methods expect the declared value type
@@ -1190,6 +1278,15 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
     // Gets the call async method
     static MethodInfo GetCallAsyncFunc(Type t) => CallAsyncMethodMap.GetOrAdd(t, p => typeof(FunctionType).GetMethod(nameof(CallAsyncFunc), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(p));
     static readonly ConcurrentDictionary<Type, MethodInfo> CallAsyncMethodMap = new();
+
+    // Whether the value type still refers to an unsolved generic parameter
+    static bool IsGenericDependent(IValueTypeAccess? type) => type switch
+    {
+        null => false,
+        GenericType => true,
+        ArrayType { Element: not null } array => IsGenericDependent(array.Element),
+        _ => false
+    };
 
     // static mappings
     private static readonly ConcurrentDictionary<string, MethodInfo> CallConvertNullableExp = new();

@@ -58,6 +58,7 @@ public sealed class WorkflowNodeSchema: PropertyOwner
     /// <summary>
     /// The workflow arguments
     /// </summary>
+    [Meta<VariadicEnable>(true)]
     public FuncArg[]? Args { get; set; } = [];
 }
 

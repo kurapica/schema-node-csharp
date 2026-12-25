@@ -19,6 +19,7 @@ internal static class AIChatMapper
             Locale = request.Locale,
             SystemContent = request.SystemContent,
             ToolWorkflows = request.ToolWorkflows.Count == 0 ? null : request.ToolWorkflows.ToArray(),
+            NoPublicTool = request.NoPublicTool,
             History = request.History.Count == 0 ? null : request.History.ToArray(),
             ModelId = request.Options.Model,
             Temperature = request.Options.Temperature,

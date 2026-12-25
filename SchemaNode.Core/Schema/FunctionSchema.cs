@@ -38,7 +38,6 @@ public sealed class FunctionKind;
 /// </summary>
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_FUNC}.schema")]
 [Meta<Attach>(SCHEMA_KIND_NODE_FUNCTION)]
-[Meta<DataNodeType>(typeof(FunctionNode))]
 [Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_FUNC}.{nameof(Function.Reflect.Function.getaccessentries)}", $"@{nameof(Args)}", $"@{nameof(Exps)}.{ARRAY_PREVIOUS}", false, NODE_SELF)]
 [Meta<AccessValueTypeProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_FUNC}.{nameof(Function.Reflect.Function.getaccessvaluetype)}", $"@{nameof(Args)}", $"@{nameof(Exps)}.{ARRAY_PREVIOUS}", NODE_SELF)]
 [Meta<KindProvider>(SCHEMA_KIND_NODE_FUNC_ARG)]
@@ -55,7 +54,7 @@ public sealed class FunctionSchema: PropertyOwner
     /// <summary>
     /// The function arguments
     /// </summary>
-    [Meta<DataNodeType>(typeof(FuncArgsNode))]
+    [Meta<VariadicEnable>(true)]
     public FuncArg[]? Args { get; set; } = [];
 
     /// <summary>
@@ -144,15 +143,19 @@ public class EntrySourceFuncType : FuncType;
 /// The function argument kind
 /// </summary>
 [Meta<SchemaKind>(SCHEMA_KIND_NODE_FUNC_ARG, SCHEMA_KIND_ORDER_FUNC_ARG)]
-[Meta<Append>(typeof(Display), typeof(Description), typeof(Require))]
-public sealed class FuncArgKind;
+[Meta<Append>(typeof(Display), typeof(Description), typeof(Require), typeof(Default))]
+[Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_FUNC}.argdefine")]
+[Meta<Attach>(SCHEMA_KIND_NODE_FUNC_ARG)]
+public sealed class FuncArgDefine;
 
 /// <summary>
 /// The function argument information
 /// </summary>
+[Meta<SchemaKind>(SCHEMA_KIND_NODE_FUNC_ARG_USAGE, SCHEMA_KIND_ORDER_FUNC_ARG)]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_FUNC}.arg")]
 [Meta<TypeProvider>(nameof(Type))]
-[Meta<DataNodeType>(typeof(FuncArgNode))]
+[Meta<DataNodeType>(typeof(FuncArgsNode))]
+[Meta<Attach>(SCHEMA_KIND_NODE_FUNC_ARG_USAGE)]
 public sealed class FuncArg : PropertyOwner
 {
     /// <summary>
@@ -169,6 +172,15 @@ public sealed class FuncArg : PropertyOwner
     [Meta<SchemaType>(typeof(ValueType))]
     public string Type { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// The argument define
+/// </summary>
+[Meta<ForSchema>(SCHEMA_KIND_NODE_FUNC_ARG_USAGE)]
+[Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
+[Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_STRUCT}.argdefineprop")]
+[Meta<Unpack>(true)]
+public sealed class ArgDefine : Property<FuncArgDefine>;
 
 /// <summary>
 /// The function expressions

@@ -253,16 +253,18 @@ public sealed class WorkflowType : NodeType
                     if (workflowType.Args is { Length: > 0 })
                     {
                         wNode.Args = new CallArg[workflowType.Args.Length];
-                        if (node.Args == null || node.Args.Length != workflowType.Args.Length)
-                            throw new InvalidOperationException($"BaseWorkflow node {node.Name} arguments count mismatch, expected {workflowType.Args.Length} but got {node.Args?.Length ?? 0}");
+                        //if (node.Args == null || node.Args.Length != workflowType.Args.Length)
+                        //    throw new InvalidOperationException($"BaseWorkflow node {node.Name} arguments count mismatch, expected {workflowType.Args.Length} but got {node.Args?.Length ?? 0}");
                         for (int i = 0; i < workflowType.Args.Length; i++)
                         {
                             var argDef = workflowType.Args[i];
-                            var argNode = node.Args[i];
+                            var argNode = node.Args?.ElementAtOrDefault(i);
+                            if (argNode is null && argDef.Require)
+                                throw new InvalidOperationException($"BaseWorkflow node {node.Name} arguments count mismatch, arg {argDef.Name} is required");
                             wNode.Args[i] = new CallArg
                             {
-                                Source = argNode.Source,
-                                Value = argNode.Value,
+                                Source = argNode?.Source,
+                                Value = argNode?.Value,
                                 ValueType = await context.GetNodeTypeAsync<ValueType>(argDef.Type, token: token).ConfigureAwait(false),
                             };
                         }
@@ -307,10 +309,37 @@ public sealed class WorkflowType : NodeType
                 initArgs = new IValueAccess[Args.Length];
                 for (int i = 0; i < Args.Length; i++)
                 {
-                    initArgs[i] = Args[i].ValueType!.Create(wfContext, args?.ElementAtOrDefault(i));
+                    FunctionNodeArgument argDef = Args[i];
+
+                    // Params argument: collect the declared argument and its trailing actual arguments into one
+                    // array, the same way FunctionType.CallAsync packs the trailing arguments of a params parameter.
+                    if (argDef.Variadic == true)
+                    {
+                        ArrayType? arrayType = argDef.ValueType as ArrayType
+                            ?? await context.GetArrayNodeTypeAsync(argDef.ValueType!, token).ConfigureAwait(false);
+                        if (arrayType is null)
+                            throw new InvalidOperationException($"The workflow {Name} argument {argDef.Name} has no valid array type");
+
+                        JsonArray items = [];
+                        // An actual argument that itself is an array is unpacked into multiple trailing
+                        // arguments, the same way FunctionType.CallAsync unpacks the params arguments.
+                        foreach (object? item in VariadicArgs.Unpack(args, i, arrayType.Element?.GetCsharpType()))
+                        {
+                            // The empty actual arguments are ignored, the params packing of
+                            // FunctionType.CallAsync treats them the same way.
+                            if (item?.ToJsonNode() is { } json && !json.IsEmpty())
+                                items.Add(json);
+                        }
+
+                        initArgs[i] = arrayType.Create(wfContext, items)
+                            ?? throw new InvalidOperationException($"The workflow {Name} can't start with not valid arguments");
+                    }
+                    else
+                        initArgs[i] = argDef.ValueType!.Create(wfContext, args?.ElementAtOrDefault(i));
+
                     if (!initArgs[i].IsValid)
                         throw new InvalidOperationException($"The workflow {Name} can't start with not valid arguments");
-                    initArgs[i].SetPropertyValue<Name, string>(Args[i].Name);
+                    initArgs[i].SetPropertyValue<Name, string>(argDef.Name);
                 }
             }
 

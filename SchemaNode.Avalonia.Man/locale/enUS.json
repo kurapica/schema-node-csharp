@@ -114,6 +114,7 @@
   "avalonia.typedoc.chat.stopped": "Generation stopped.",
   "avalonia.typedoc.chat.failed": "The assistant call failed.",
   "avalonia.typedoc.chat.toolworkflows": "Tools",
+  "avalonia.typedoc.chat.nopublictool": "Do not use public tools",
   "avalonia.typedoc.chat.toolworkflows.hint": "Select the functions and workflows callable in this conversation.",
   "avalonia.typedoc.chat.toolworkflows.failed": "Could not load the tool list ({0}).",
   "avalonia.appdemo.error": "Error: {0}",

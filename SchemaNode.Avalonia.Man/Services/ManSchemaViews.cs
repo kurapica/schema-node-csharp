@@ -52,7 +52,7 @@ public static class ManSchemaViews
     /// </summary>
     public const string WorkflowStepsArray = "system.schema.workflow.steps";
 
-    /// <summary>function definition type: FunctionNode with return / args / exps</summary>
+    /// <summary>function definition type: a struct with return / args / exps</summary>
     public const string FunctionSchemaType = $"{Constant.NS_SYSTEM_SCHEMA_FUNC}.schema";
 
     /// <summary>struct field array</summary>
@@ -106,8 +106,8 @@ public static class ManSchemaViews
 
         // Function definition: return / args / exps become cards with a live expression result.
         // The type registration covers nodes whose type name is function.schema; the node resolver
-        // also covers FunctionNode instances in case Core builds the definition under the node
-        // schema name.
+        // also covers any definition struct owning the triplet, in case Core builds the definition
+        // under the node schema name.
         SchemaViewTemplates.Set(FunctionDefinitionTemplate,
             wrapper => new Views.FunctionDefinitionCardsView { DataContext = wrapper });
         registry.RegisterType(FunctionSchemaType, FunctionDefinitionTemplate,

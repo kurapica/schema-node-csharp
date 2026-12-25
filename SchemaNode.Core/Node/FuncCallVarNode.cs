@@ -30,6 +30,7 @@ public class FuncCallVarNode : DataNode, IEnumerable<StructNode>
     private readonly StructType _argType;
     private Subject<(IValueAccess, int)>? _argCountOb;
     private bool _colSelectable;
+    private bool _enableCollection;
     private JsonArray? _original;
 
     #endregion
@@ -316,18 +317,22 @@ public class FuncCallVarNode : DataNode, IEnumerable<StructNode>
     /// <summary>
     /// Sets the collection selectable for the first argument source
     /// </summary>
-    public void SetCollectionSelectable(bool selectable)
+    public void SetCollectionSelectable(bool enableColletionSelect, bool selectable)
     {
+        _enableCollection = enableColletionSelect;
         _colSelectable = selectable;
-        StructNode? node = _args.FirstOrDefault();
-        if (node is null) return;
 
-        node.GetAccessValue("source")?.SetPropertyValue<AccessEntryConsumer, FuncCall>(
-            selectable
-                ? FuncCallHelper.Build($"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.isassignableto", NODE_SELF, true, $"@{ARRAY_ELEMENT}.type")
-                : null,
-            node.Parent,
-            null);
+        for (int i = 0; i < _args.Count; i++)
+        {
+            var node = _args[i];
+
+            node.GetAccessValue("source")?.SetPropertyValue<AccessEntryConsumer, FuncCall>(
+                !enableColletionSelect || selectable && i == 0
+                    ? FuncCallHelper.Build($"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.isassignableto", NODE_SELF, true, $"@{ARRAY_ELEMENT}.type")
+                    : null,
+                node.Parent,
+                null);
+        }
     }
 
     /// <summary>
@@ -382,7 +387,7 @@ public class FuncCallVarNode : DataNode, IEnumerable<StructNode>
             node.ApplyPropertyEffects();
             node.RecordSubscription(node.Subscribe(_item => { _ = RefreshArgTypesAsync(); }), node);
             if (_args.Count == 1 && _colSelectable)
-                SetCollectionSelectable(true);
+                SetCollectionSelectable(_enableCollection, _colSelectable);
         }
         return node;
     }

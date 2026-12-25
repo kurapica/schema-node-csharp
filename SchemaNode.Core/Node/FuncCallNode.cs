@@ -23,9 +23,11 @@ public class FuncCallNode : StructNode
     /// The arguments field
     /// </summary>
     public FuncCallArgsNode? ArgsField { get; }
+    private FunctionType? _funcType;
+    private ApplyMode? _mode;
 
     public FuncCallNode(ISchemaContext? context, IValueTypeAccess type, object? value = null, IValueAccess? parent = null, params IPropertyProvider[] propertyProviders)
-        : base(context, type as StructType ?? throw new InvalidCastException($"The type '{type.Name}' is not a valid function call type."), value, parent, propertyProviders)
+        : base(context, type as Runtime.StructType ?? throw new InvalidCastException($"The type '{type.Name}' is not a valid function call type."), value, parent, propertyProviders)
     {
         ModeField = GetAccessValue("mode") as EnumNode;
         FuncField = GetAccessValue("func") as StringNode;
@@ -48,6 +50,10 @@ public class FuncCallNode : StructNode
 
         string? func = FuncField?.GetValue<string>();
         FunctionType? funcType = !string.IsNullOrWhiteSpace(func) ? await ctx.GetNodeTypeAsync<FunctionType>(func).ConfigureAwait(false) : null;
-        ArgsField?.RefreshFuncCall(ModeField?.GetValue<ApplyMode>(), funcType);
+        ApplyMode? mode = ModeField?.GetValue<ApplyMode>();
+        if (_funcType == funcType && _mode == mode || _funcType?.IsGeneric == true) return;
+        _funcType = funcType;
+        _mode = mode;
+        ArgsField?.BindingArguments(_funcType?.Args ?? [], _mode != ApplyMode.Call, _funcType?.GetRelations().ToArray());
     }
 }

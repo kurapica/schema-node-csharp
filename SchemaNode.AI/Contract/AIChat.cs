@@ -77,6 +77,13 @@ public sealed class AIChatRequest
     /// </summary>
     public IReadOnlyList<string> ToolWorkflows { get; init; } = [];
 
+    /// <summary>
+    /// When set, the built-in public tools and the host configured
+    /// <c>SchemaChatOptions.ToolWorkflows</c> are skipped; only <see cref="ToolWorkflows"/> requested
+    /// by the caller are exposed to the model.
+    /// </summary>
+    public bool NoPublicTool { get; init; }
+
     /// <summary>The UI locale used for localized assistant text.</summary>
     public string? Locale { get; init; }
 

@@ -3,17 +3,12 @@ using SchemaNode.Enum;
 using SchemaNode.Node;
 using SchemaNode.Service;
 using SchemaNode.Utility;
-using System.Collections.Concurrent;
+using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using JsonNode = System.Text.Json.Nodes.JsonNode;
-
-// ReSharper disable MemberCanBeProtected.Global
-// ReSharper disable MemberCanBePrivate.Global
-// ReSharper disable UnusedMember.Local
-// ReSharper disable AccessToModifiedClosure
 
 namespace SchemaNode.Runtime;
 
@@ -54,7 +49,7 @@ public class CompileContext(SchemaContext context, FunctionType function)
 
     /// <summary>
     /// The schema context
-    /// </summary>
+    /// </summary> 
     public readonly SchemaContext Context = context;
     
     /// <summary>
@@ -104,7 +99,9 @@ public class CompileContext(SchemaContext context, FunctionType function)
             FunctionNodeArgument arg = Function.Args[argIdx];
 
             // Create argument expression
-            argExps[argIdx] = new ArgumentExp(arg.Name, argIdx, arg.Require, arg.ValueType!); // for safe
+            argExps[argIdx] = new ArgumentExp(arg.Name, argIdx, arg.Require, arg.Variadic == true && arg.ValueType != null && arg.ValueType is not ArrayType 
+                ? (await Context.GetArrayNodeTypeAsync(arg.ValueType).ConfigureAwait(false))! 
+                : arg.ValueType!); // for safe
             expMaps[arg.Name] = new VariableExp(arg.Name, argExps[argIdx]);
         }
 
@@ -441,7 +438,7 @@ public class CompileContext(SchemaContext context, FunctionType function)
             }
 
             // Parse generic return type
-            ParseGenericType(expFuncInfo.Return, expFuncType.Return, funcRetType);
+            ParseGenericType(expFuncInfo.Return, expFuncType.Return, funcRetType, true);
 
             #endregion
 
@@ -602,6 +599,10 @@ public class CompileContext(SchemaContext context, FunctionType function)
                     }
                 }
 
+                // unpack variadic array
+                if (!isColExp && argDef.Variadic == true && argExp?.ValueType is ArrayType arr && argDef.ValueType is not ArrayType)
+                    argExp = new UnpackVariadicExp(argExp);
+
                 // Gets the argument type
                 argType = ParseGenericType(argInfo!, argDef.ValueType, argExp?.ValueType);
                 if (argType == null)
@@ -612,7 +613,7 @@ public class CompileContext(SchemaContext context, FunctionType function)
                 if (argDef.Variadic == true && argExp == null) return;
 
                 // Default expression & not iterator exp
-                if (argDef.Default != null && argExp is not CollectionItemExp && argExp is not CollectionRootExp && argExp is not FieldAccessExp { Owner: CollectionItemExp })
+                if (argDef.Default != null && argExp is not CollectionItemExp && argExp is not CollectionRootExp && argExp is not FieldAccessExp { Owner: CollectionItemExp } && argExp is not UnpackVariadicExp)
                 {
                     if (argExp == null)
                     {
@@ -705,7 +706,17 @@ public class CompileContext(SchemaContext context, FunctionType function)
             for (int i = 0; i < funcSchema.Args.Length; i++)
             {
                 ArgumentExp arg = funcSchema.Args[i];
-                ParameterExpression paramExp = Expression.Parameter(arg.ValueType.GetCsharpType(!arg.Require) ?? throw new Exception($"The {Function.Name} can't be compiled - expression compile failed"));
+                Type argType = arg.ValueType.GetCsharpType(!arg.Require) ?? throw new Exception($"The {Function.Name} can't be compiled - expression compile failed");
+
+                // A variadic argument accepts all the trailing values as one array, the same as the
+                // params parameter of a system function
+                if (Function.Args.ElementAtOrDefault(arg.Index)?.Variadic == true)
+                {
+                    Type eleType = (arg.ValueType is ArrayType arr ? arr.Element?.GetCsharpType() : arg.ValueType.GetCsharpType()) ?? typeof(object);
+                    argType = eleType.MakeArrayType();
+                }
+
+                ParameterExpression paramExp = Expression.Parameter(argType);
                 paramExps[i + 1] = paramExp;
                 _paramExpMap[arg.Name] = paramExp;
             }
@@ -860,18 +871,33 @@ public class CompileContext(SchemaContext context, FunctionType function)
 
         // Prepare the call arguments
         Expression[] callArgs = new Expression[funcCallExp.Args.Length + useContext];
+
+        // Records the arguments that are an unpacked variadic collection
+        bool[] unpackArgs = new bool[funcCallExp.Args.Length];
         if (useContext > 0) callArgs[0] = _contextExp!;
 
         // Prepare the call arguments
         for (int i = 0; i < funcCallExp.Args.Length; i++)
         {
             SchemaExp leaf = funcCallExp.Args[i];
-            Type callType = (funcCallExp.Function.Args[i].ValueType is GenericType ? funcCallExp.Args[i].ValueType : funcCallExp.Function.Args[i].ValueType)
-                            ?.GetCsharpType(!funcCallExp.Function.Args[i].Require) ?? throw new Exception($"The expression {i} argument type not valid.");
+
+            // The unpacked variadic collection keeps the whole array, it is spread into the
+            // trailing arguments when the params argument is combined
+            if (leaf is UnpackVariadicExp unpackExp)
+            {
+                unpackArgs[i] = true;
+                callArgs[useContext + i] = ToArrayExp(await CompileSchemaExpAsync(unpackExp.Array).ConfigureAwait(false));
+                continue;
+            }
 
             if (leaf is CollectionRootExp)
                 throw new Exception("IteratorExpression must be used in non-call exp.");
-            
+
+            // The trailing variadic arguments share the last declaration
+            FunctionNodeArgument funcArg = funcCallExp.Function.Args.ElementAtOrDefault(i) ?? funcCallExp.Function.Args.Last();
+            Type callType = (funcArg.ValueType is GenericType ? funcCallExp.Args[i].ValueType : funcArg.ValueType)
+                            ?.GetCsharpType(!funcArg.Require) ?? throw new Exception($"The expression {i} argument type not valid.");
+
             // default
             callArgs[useContext + i] = ConvertExp(callType, await CompileSchemaExpAsync(leaf, callType).ConfigureAwait(false));
         }
@@ -956,6 +982,9 @@ public class CompileContext(SchemaContext context, FunctionType function)
             // Reconcile arg types with actual callMethod parameter types.
             // For unconstrained generic T, 'T?' compiles to 'T' in IL, so
             // Nullable<T> args must be unwrapped to T before calling.
+            // A compiled function accepts its variadic argument as an array, the same as the params
+            // parameter of a system function.
+            bool variadicLast = funcCallExp.Function.Args is { Length: > 0 } declaredArgs && declaredArgs[^1].Variadic == true;
             ParameterInfo[] methodParamInfos = callMethod.GetParameters();
             for (int j = 0; j < Math.Min(callArgs.Length, methodParamInfos.Length); j++)
             {
@@ -963,15 +992,35 @@ public class CompileContext(SchemaContext context, FunctionType function)
                 var paramType = param.ParameterType;
 
                 // combine params here
-                if (j == methodParamInfos.Length -1 && param.IsDefined(typeof(ParamArrayAttribute), false))
+                if (j == methodParamInfos.Length -1 && (param.IsDefined(typeof(ParamArrayAttribute), false) || variadicLast && paramType.IsSZArray))
                 {
-                    Expression[] arrayInits = new Expression[callArgs.Length - j];
                     paramType = paramType.GetElementType()!;
-                    for (int k = 0; k < arrayInits.Length; k++)
+
+                    // An unpacked variadic collection is expanded into multiple arguments at runtime,
+                    // so the trailing arguments are merged with ToArray instead of being nested by
+                    // NewArrayInit which can only accept the element type
+                    if (Array.IndexOf(unpackArgs, true) >= 0)
                     {
-                        arrayInits[k] = callArgs[j + k].Type == paramType ? callArgs[j + k] : ConvertExp(paramType, callArgs[j + k]);
+                        Expression[] spreadArgs = new Expression[callArgs.Length - j];
+                        for (int k = 0; k < spreadArgs.Length; k++)
+                        {
+                            spreadArgs[k] = IsUnpackArg(j + k)
+                                ? Expression.Convert(callArgs[j + k], typeof(IEnumerable))
+                                : Expression.NewArrayInit(paramType, [ToElementExp(j + k, paramType)]);
+                        }
+                        callArgs[j] = Expression.Call(
+                            typeof(CompileContext).GetMethod(nameof(ToArray), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(paramType),
+                            Expression.NewArrayInit(typeof(IEnumerable), spreadArgs));
                     }
-                    callArgs[j] = Expression.NewArrayInit(paramType, arrayInits);
+                    else
+                    {
+                        Expression[] arrayInits = new Expression[callArgs.Length - j];
+                        for (int k = 0; k < arrayInits.Length; k++)
+                        {
+                            arrayInits[k] = ToElementExp(j + k, paramType);
+                        }
+                        callArgs[j] = Expression.NewArrayInit(paramType, arrayInits);
+                    }
                 }
                 else if (callArgs[j].Type != paramType)
                     callArgs[j] = ConvertExp(paramType, callArgs[j]);
@@ -980,6 +1029,21 @@ public class CompileContext(SchemaContext context, FunctionType function)
             return expectedType != null ? ConvertExp(expectedType, callExp) : callExp;
         }
         return Expression.Empty();
+
+        #region Helper
+
+        // Whether the call argument is an unpacked variadic collection
+        bool IsUnpackArg(int index)
+        {
+            int argIndex = index - useContext;
+            return argIndex >= 0 && argIndex < unpackArgs.Length && unpackArgs[argIndex];
+        }
+
+        // Converts the call argument expression to the variadic element type
+        Expression ToElementExp(int index, Type elementType)
+            => callArgs[index].Type == elementType ? callArgs[index] : ConvertExp(elementType, callArgs[index]);
+
+        #endregion
     }
 
     /// <summary>
@@ -1102,6 +1166,33 @@ public class CompileContext(SchemaContext context, FunctionType function)
         return notNullType == type
             ? resExp
             : Expression.Condition(Expression.NotEqual(exp, Expression.Constant(null, exp.Type)), resExp, Expression.Constant(null, type));
+    }
+
+    // Convert a compiled collection expression into an array of the same element type
+    static Expression ToArrayExp(Expression arrayExp)
+    {
+        if (arrayExp.Type.IsSZArray) return arrayExp;
+        Type[] genArgs = arrayExp.Type.GetGenericArguments();
+        if (!arrayExp.Type.IsGenericType || genArgs.Length != 1) return arrayExp;
+
+        Type eleType = genArgs[0];
+        MethodInfo toArray = typeof(Enumerable).GetMethod(nameof(Enumerable.ToArray))!.MakeGenericMethod(eleType);
+        return Expression.Call(null, toArray, Expression.Convert(arrayExp, typeof(IEnumerable<>).MakeGenericType(eleType)));
+    }
+
+    // Merge the variadic argument parts into a single array, a null part contributes nothing
+    static T[] ToArray<T>(IEnumerable?[] parts)
+    {
+        List<T> result = [];
+        foreach (IEnumerable? part in parts)
+        {
+            if (part == null) continue;
+            foreach (object? item in part)
+            {
+                result.Add(typeof(T).TryConvert(item, out object? value) && value is T arg ? arg : default!);
+            }
+        }
+        return result.ToArray();
     }
 
     // Gen method call
