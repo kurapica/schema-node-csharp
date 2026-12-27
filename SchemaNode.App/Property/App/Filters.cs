@@ -104,7 +104,6 @@ public sealed class FieldFilter
     /// The filter function name
     /// </summary>
     [Meta<SchemaType>(typeof(FuncType))]
-    [Meta<PrimaryIndex>(1)]
     [Meta<Valid>(NS_SYSTEM_SCHEMA_REFLECT_FUNC_WITH_RETURN, NODE_SELF, NS_SYSTEM_BOOL)]
     [Relation<Visible, Call>(NODE_SELF, NS_SYSTEM_LOGIC_EQ, $"{nameof(Mode)}", FieldFilterMode.Filter)]
     public string? FilterFunc { get; set; }

@@ -129,7 +129,7 @@ public static class SystemAppData
                     break;
                 }
             }
-            result = items.Length > 0 ? items[0] : null;
+            result = items.LastOrDefault();
         }
         return result is { IsEmpty: false } ? result.GetValue<T>() : default;
     }
