@@ -94,7 +94,7 @@ public sealed class EventType: NodeType, IValueTypeAccess, IRelationProvider
         _systemObjectType = context.System.Object;
 
         // Load Relation
-        if (_eventSchema != null && !IsGeneric && _eventSchema.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
+        if (_eventSchema != null && !IsGenericDefinition && _eventSchema.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
         {
             foreach (RelationSchema relation in relations)
             {

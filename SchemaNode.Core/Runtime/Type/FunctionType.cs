@@ -162,7 +162,7 @@ public sealed class FunctionType : NodeType, IValueTypeAccess, IRelationProvider
         }
 
         // Load Relation
-        if (!IsGeneric && func.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
+        if (!IsGenericDefinition && func.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
         {
             foreach (RelationSchema relation in relations)
             {

@@ -328,7 +328,7 @@ public sealed class AIChatRuntime
             // function that failed to load cannot run; neither can back a model tool.
             if (nodeType is FunctionType functionType)
             {
-                if (functionType.IsGeneric)
+                if (functionType.IsGenericDefinition)
                 {
                     _logger.LogWarning(
                         "[AI] The schemaType tool '{SchemaType}' is a generic template; instantiate it in the configuration.",

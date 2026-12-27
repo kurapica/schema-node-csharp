@@ -51,7 +51,7 @@ public class FuncCallNode : StructNode
         string? func = FuncField?.GetValue<string>();
         FunctionType? funcType = !string.IsNullOrWhiteSpace(func) ? await ctx.GetNodeTypeAsync<FunctionType>(func).ConfigureAwait(false) : null;
         ApplyMode? mode = ModeField?.GetValue<ApplyMode>();
-        if (_funcType == funcType && _mode == mode || _funcType?.IsGeneric == true) return;
+        if (_funcType == funcType && _mode == mode || _funcType?.IsGenericDefinition == true) return;
         _funcType = funcType;
         _mode = mode;
         ArgsField?.BindingArguments(_funcType?.Args ?? [], _mode != ApplyMode.Call, _funcType?.GetRelations().ToArray());

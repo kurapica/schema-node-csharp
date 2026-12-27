@@ -207,7 +207,7 @@ public sealed class WorkflowType : NodeType
     /// </summary>
     public async Task<WorkflowContext?> ProcessWorkflowAsync(SchemaContext context, object?[]? args = null, IObserver<WorkflowLog>? logObserver = null, CancellationToken token = default)
     {
-        if (Error != null || IsGeneric) return null;
+        if (Error != null || IsGenericDefinition) return null;
 
         try
         {

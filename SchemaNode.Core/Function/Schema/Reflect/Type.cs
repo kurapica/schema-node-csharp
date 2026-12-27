@@ -228,7 +228,7 @@ public static class Type
         var checkType = !string.IsNullOrWhiteSpace(type) ? await context.GetNodeTypeAsync<Runtime.ValueType>(type).ConfigureAwait(false) : null;
         if (checkType == null) return false;
         var genType = !string.IsNullOrWhiteSpace(genericType) ? await context.GetNodeTypeAsync<Runtime.ValueType>(genericType).ConfigureAwait(false) : null;
-        if (genType == null || !genType.IsGeneric || genericParams.Length != genType.Generics!.Count || genericParams.Any(string.IsNullOrWhiteSpace)) return false;
+        if (genType == null || !genType.IsGenericDefinition || genericParams.Length != genType.Generics!.Count || genericParams.Any(string.IsNullOrWhiteSpace)) return false;
         var matchType = await context.GetNodeTypeAsync<Runtime.ValueType>($"{genType.Name}<${string.Join(',', genericParams)}>").ConfigureAwait(false);
         return matchType != null && matchType.IsAssignableTo(checkType);
     }

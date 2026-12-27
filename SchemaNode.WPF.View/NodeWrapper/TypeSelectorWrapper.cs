@@ -159,7 +159,7 @@ public sealed class TypeSelectorWrapper : DataNodeWrapper
         if (IsDisposed || revision != _revision) return;
 
         IValueTypeAccess? argumentType = null;
-        if (type is { IsGeneric: true } && NodeImpl.Context is SchemaContext argumentContext)
+        if (type is { IsGenericDefinition: true } && NodeImpl.Context is SchemaContext argumentContext)
         {
             try
             {
@@ -181,7 +181,7 @@ public sealed class TypeSelectorWrapper : DataNodeWrapper
         _syncing = true;
         try
         {
-            bool generic = type is { IsGeneric: true } && argumentType is not null;
+            bool generic = type is { IsGenericDefinition: true } && argumentType is not null;
             string mainText = generic || pending ? main : raw;
 
             EnsureMain(mainText);
@@ -339,7 +339,7 @@ public sealed class TypeSelectorWrapper : DataNodeWrapper
         }
         if (IsDisposed || revision != _writeRevision) return;
 
-        if (type is null || !type.IsGeneric)
+        if (type is null || !type.IsGenericDefinition)
         {
             SetNodeValue(main);
             return;

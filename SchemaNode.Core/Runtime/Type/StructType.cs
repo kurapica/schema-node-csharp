@@ -197,7 +197,7 @@ public sealed class StructType: ValueType, IRelationProvider, INodeTypeReLoadHan
             InsertAttachField(item.Field, item.PropertyType, item.SchemaType);
 
         // Load Relation
-        if (IsGeneric) return;
+        if (IsGenericDefinition) return;
         if (@struct.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
         {
             foreach (RelationSchema relation in relations)
@@ -443,7 +443,7 @@ public sealed class StructType: ValueType, IRelationProvider, INodeTypeReLoadHan
             InsertAttachField(item.Field, item.PropertyType, item.SchemaType);
 
         // Generic structs carry no attach relations, mirroring the TS runtime
-        if (IsGeneric) return;
+        if (IsGenericDefinition) return;
 
         // Apply struct level relations targeting the newly mounted field
         if (@struct.GetProperty<Relations>()?.Value is { Length: > 0 } relations)

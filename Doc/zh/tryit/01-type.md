@@ -106,7 +106,7 @@ npm install
 安装 SchemaNode 核心包：
 
 ```bash
-npm install schema-node-core schema-node-app schema-node-vue-view
+npm install schema-node-core schema-node-vue-view
 ```
 
 安装 Vue 3 和 Element Plus：

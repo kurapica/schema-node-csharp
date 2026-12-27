@@ -119,7 +119,7 @@ public sealed class WorkflowNodeType: NodeType, IValueTypeAccess, IRelationProvi
             }
 
             // Load Relation
-            if (!IsGeneric && _wfNodeSchema.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
+            if (!IsGenericDefinition && _wfNodeSchema.GetProperty<Relations>()?.Value is { Length: > 0 } relations)
             {
                 foreach (RelationSchema relation in relations)
                 {

@@ -61,7 +61,7 @@ public sealed class ArrayType: ValueType, IRelationProvider, INodeTypeReLoadHand
         }
 
         // Load Relation
-        if (IsGeneric) return;
+        if (IsGenericDefinition) return;
         if (GetProperty<Relations>()?.Value is { Length: > 0 } relations)
         {
             foreach (RelationSchema relation in relations)

@@ -125,6 +125,9 @@ public static class SchemaStorageProviderExtension
         // runtime remove
         node.Namespace?.RemoveNodeSchema(name.GetSchemaName());
 
+        // Dispose the node
+        node.Dispose();
+
         // event
         context.RaiseEvent<SchemaDeleteEvent, string>(name);
         return true;

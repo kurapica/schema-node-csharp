@@ -382,7 +382,7 @@ public class WorkflowCallArgsNode : DataNode, IEnumerable<StructNode>
         _args.Clear();
         _varArg = null;
 
-        if (_workflowType is null || _workflowType.IsGeneric) return;
+        if (_workflowType is null || _workflowType.IsGenericDefinition) return;
 
         _initData = null;
 
