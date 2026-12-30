@@ -789,4 +789,9 @@ public class SystemAccess
     /// The object type
     /// </summary>
     public Runtime.ObjectType Object { get; internal set; } = null!;
+
+    /// <summary>
+    /// The locale string type
+    /// </summary>
+    public Runtime.StructType LocaleString { get; internal set; } = null!;
 }

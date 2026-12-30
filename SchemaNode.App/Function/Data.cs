@@ -1,3 +1,4 @@
+using Quartz;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Data;
@@ -11,7 +12,9 @@ using SchemaNode.Relation;
 using SchemaNode.Runtime;
 using SchemaNode.Scalar;
 using SchemaNode.Schema;
+using SchemaNode.Struct;
 using SchemaNode.Utility;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using static SchemaNode.Utility.AppConstant;
 using static SchemaNode.Utility.Constant;
@@ -158,6 +161,169 @@ public static class SystemAppData
         var result = await get<IValueAccess>(context, app, field, args).ConfigureAwait(false);
         var f = (result as StructNode)?.GetAccessValue(dataField);
         return f != null ? f.GetValue<T>() : default(T?);
+    }
+
+    #endregion
+
+    #region Data Entry Access
+
+    /// <summary>
+    /// Gets the entry access from an application field, this is function build for test now
+    /// </summary>
+    [Meta<ServerOnly>(true)]
+    [Meta<NoCache>(true)]
+    [Meta<SourceTrack>(true)]
+    [Relation<EntrySource, Assign>($"{nameof(field)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_APP}.{nameof(SystemReflectApp.getappfields)}", $"@{nameof(app)}.{nameof(CallArg.Value)}")]
+    [Relation<EntrySource, Assign>($"{nameof(key)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_APP}.{nameof(SystemReflectApp.getappfieldentries)}", $"@{nameof(app)}.{nameof(CallArg.Value)}", $"@{nameof(field)}.{nameof(CallArg.Value)}", true, NODE_SELF)]
+    [Relation<AccessValueTypeProvider, Assign>($"{nameof(key)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_APP}.{nameof(SystemReflectApp.getappfieldtype)}", $"@{nameof(app)}.{nameof(CallArg.Value)}", $"@{nameof(field)}.{nameof(CallArg.Value)}", true, NODE_SELF)]
+    [Relation<AccessEntryConsumer, Assign>($"{nameof(key)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Reflect.Type.isassignableto)}", NODE_SELF, false, NS_SYSTEM_STRING)]
+    [Relation<EntrySource, Assign>($"{nameof(display)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_APP}.{nameof(SystemReflectApp.getappfieldentries)}", $"@{nameof(app)}.{nameof(CallArg.Value)}", $"@{nameof(field)}.{nameof(CallArg.Value)}", true, NODE_SELF)]
+    [Relation<AccessValueTypeProvider, Assign>($"{nameof(display)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_APP}.{nameof(SystemReflectApp.getappfieldtype)}", $"@{nameof(app)}.{nameof(CallArg.Value)}", $"@{nameof(field)}.{nameof(CallArg.Value)}", true, NODE_SELF)]
+    [Relation<AccessEntryConsumer, Assign>($"{nameof(display)}.{nameof(CallArg.Value)}", $"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Reflect.Type.isassignableto)}", NODE_SELF, false, NS_SYSTEM_STRING, NS_SYSTEM_LOCALE_STRING)]
+    public static async Task<EntryAccess<T>[]> toentryaccess<T>(
+        SchemaContext context,
+        [Meta<SchemaType>(typeof(Schema.AppType))] string app,
+        [Meta<SchemaType>(typeof(Identifier))] string field,
+        [Meta<SchemaType>(typeof(Identifier))] string key,
+        [Meta<SchemaType>(typeof(Identifier))] string? display = null,
+        [Meta<InVisible>(true)] string? path = null,
+        [Meta<InVisible>(true)][Meta<EntryRoot>(true)] string? root = null) where T : notnull
+    {
+        // Check app field
+        AppType? appType = !string.IsNullOrWhiteSpace(app) ? await context.GetAppTypeAsync(app) : null;
+        AppFieldType? fieldType = appType?.GetField(field);
+        if (fieldType is null || !(fieldType.EnableDynamicTable || fieldType.IsForeignView)) return [];
+
+        // Check the app access is contained, only allow access in the same app or system depth app
+        Access? access = context.GetContextItem<Access>();
+        if ((access == null || !string.Equals(app, access.App, StringComparison.OrdinalIgnoreCase)) && appType!.ScopeType != AppScopeType.SystemLevel)
+            return [];
+
+        // Check key & display
+        var valueType = fieldType.ValueType;
+        if (valueType is ArrayType arrayType) valueType = arrayType.Element;
+        if (valueType is not StructType structType) return [];
+        var keyField = structType.GetField(key);
+        var displayField = display != null ? structType.GetField(display) : null;
+        if (keyField?.Type is null || !keyField.Type.IsAssignableTo(context.System.String)) return [];
+        if (displayField is not null && (displayField.Type is null || !(displayField.Type.IsAssignableTo(context.System.String) || displayField.Type.IsAssignableTo(context.System.LocaleString)))) return [];
+
+        // Check if there a self reference
+        var relation = structType.GetRelations().FirstOrDefault(r => 
+            r.ForProperty<EntrySource>() && r.Process is AssignProcess assign && assign.TryGetValue(out FuncCall? value) && 
+            value!.Func.StartsWith($"{NS_SYSTEM_DATA_APP}.{nameof(toentryaccess)}", StringComparison.OrdinalIgnoreCase) &&
+            value.Args is { Length: > 3 } &&
+            app.Equals(value.Args[0].Value?.ToValue<string>(), StringComparison.OrdinalIgnoreCase) &&
+            field.Equals(value.Args[1].Value?.ToValue<string>(), StringComparison.OrdinalIgnoreCase) &&
+            key.Equals(value.Args[2].Value?.ToValue<string>(), StringComparison.OrdinalIgnoreCase));
+
+        if (relation is null)
+        {
+            // Single level
+            var (result, _) = await context.GetAppFieldDataAsync(fieldType, AppSchemaDataResult.List).ConfigureAwait(false);
+            if (result is ArrayNode values)
+            {
+                List<Entry<T>> children = [];
+                foreach (var value in values)
+                    if (getAccess(value) is { } a) children.Add(a);
+
+                return [new EntryAccess<T>
+                {
+                    Children = children.ToArray()
+                }];
+            }
+        }
+        else
+        {
+            // working first, performace later
+            root ??= "";
+            path = string.IsNullOrWhiteSpace(path) ? root : path;
+            List<EntryAccess<T>> accesses = [];
+
+            do
+            {
+                Entry<T>? rootAccess = null;
+                string? parent = null;
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    (var entity, _) = await context.GetAppFieldDataAsync(fieldType, AppSchemaDataResult.First, new AppSchemaDataFilterBinary(LogicType.Equal, new AppSchemaDataFilterField(key), new AppSchemaDataFilterValue(path))).ConfigureAwait(false);
+                    if (entity is ArrayNode arr) entity = arr.FirstOrDefault();
+                    rootAccess = getAccess(entity);
+                    if (rootAccess is null) return [];
+                    parent = entity?.GetAccessValue(relation.Target)?.GetValue<string>();
+                }
+
+                // Children
+                (var children, _) = await context.GetAppFieldDataAsync(fieldType, AppSchemaDataResult.List, string.IsNullOrWhiteSpace(path)
+                    ? new AppSchemaDataFilterUnary(LogicType.IsNull, new AppSchemaDataFilterField(relation.Target))
+                    : new AppSchemaDataFilterBinary(LogicType.Equal, new AppSchemaDataFilterField(relation.Target), new AppSchemaDataFilterValue(path))).ConfigureAwait(false);
+
+                List<Entry<T>> subEntries = [];
+                if (children is ArrayNode childArr && childArr.Count > 0)
+                {
+                    subEntries = [];
+                    foreach (var item in childArr)
+                        if (getAccess(item) is { } a)
+                            subEntries.Add(a);
+                    if (rootAccess is not null)
+                        rootAccess.HasChildren = true;
+                }
+
+                if (accesses.Count > 0 && rootAccess is not null && rootAccess.HasChildren == true)
+                {
+                    var exist = accesses.First().Children?.FirstOrDefault(c => object.Equals(c.Value, rootAccess.Value));
+                    if (exist is not null) exist.HasChildren = true;
+                }
+                else
+                {
+                    // Check for children
+                    foreach(var c in subEntries)
+                    {
+                        (var e, _) = await context.GetAppFieldDataAsync(fieldType, AppSchemaDataResult.Exist, new AppSchemaDataFilterBinary(LogicType.Equal, new AppSchemaDataFilterField(relation.Target), new AppSchemaDataFilterValue(c.Value))).ConfigureAwait(false);
+                        if (e != null && e.TryGetValue(out bool? exist) && exist == true){
+                            c.HasChildren = true;
+                        }
+                    }
+                }
+
+                accesses.Insert(0, new EntryAccess<T>
+                {
+                    Entry = rootAccess,
+                    Children = subEntries.ToArray()
+                });
+
+                if (root.Equals(path, StringComparison.OrdinalIgnoreCase)) break;
+                path = parent;
+            }
+            while (!string.IsNullOrWhiteSpace(path));
+            return accesses.ToArray();
+        }
+
+        return [];
+
+        Entry<T>? getAccess(IValueAccess? access)
+        {
+            var k = access?.GetAccessValue(key);
+            if (k != null && k.TryGetValue<T>(out T? v) && v != null)
+            {
+                var e = new Entry<T> { Value = v };
+                var d = !string.IsNullOrWhiteSpace(display) ? access?.GetAccessValue(display) : null;
+                if (d != null && d.TryGetValue(out LocaleString? s) && s != null)
+                {
+                    e.SetProperty<Display, LocaleString>(s);
+                }
+                else if(d != null && d.TryGetValue(out string? ds) && ds != null)
+                {
+                    e.SetProperty<Display, LocaleString>(ds);
+                }
+                else
+                {
+                    e.SetProperty<Display, LocaleString>(k.ToString());
+                }
+                return e;
+            }
+            return null;
+        }
     }
 
     #endregion

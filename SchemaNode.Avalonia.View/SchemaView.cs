@@ -94,11 +94,7 @@ public class SchemaView : Grid
 
         // The property is inherited, so a host normally switches the inspector on once for a whole
         // subtree and a view created later receives it when it joins the tree.
-        this.GetObservable(DebugProperty).Subscribe(debug =>
-        {
-            if (debug) AttachDebugInspector();
-            else DetachDebugInspector();
-        });
+        this.GetObservable(DebugProperty).Subscribe(_ => SyncDebugInspector());
     }
 
     #region Properties
@@ -269,6 +265,10 @@ public class SchemaView : Grid
 
     private void ApplyContent(DataNodeWrapper? wrapper)
     {
+        // The bound node decides whether the inspector belongs to this view, so a container that
+        // gets its wrapper later never keeps a dead inspector from an earlier binding.
+        SyncDebugInspector();
+
         if (wrapper is null || wrapper.IsDisposed || !_inTree)
         {
             DismissContent();
@@ -308,6 +308,29 @@ public class SchemaView : Grid
     private Debug.SchemaDebugPanel? _debugPanel;
     private ToggleButton? _debugToggle;
     private Popup? _debugPopup;
+
+    /// <summary>
+    /// Applies the inspector switch for the node currently bound. Mirrors the vue schema view: the
+    /// per-node inspector is only meaningful for values, so containers (struct / array) do not get
+    /// one; enum arrays are the exception because their entries are edited through the input view.
+    /// </summary>
+    private void SyncDebugInspector()
+    {
+        if (GetDebug(this) && IsDebugApplicable(_observed?.Node ?? _pendingNode))
+            AttachDebugInspector();
+        else
+            DetachDebugInspector();
+    }
+
+    /// <summary>Whether a node owns a value worth inspecting.</summary>
+    private static bool IsDebugApplicable(DataNode? node) => node switch
+    {
+        null => true,
+        EnumArrayNode => true,
+        StructNode => false,
+        ArrayNode => false,
+        _ => true,
+    };
 
     /// <summary>
     /// Creates the inspector trigger when the inherited <c>Debug</c> property is turned on. It is

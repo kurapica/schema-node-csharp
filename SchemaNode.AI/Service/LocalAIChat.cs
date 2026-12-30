@@ -43,6 +43,16 @@ public sealed class LocalAIChat : IAIChat
                 case SchemaChatTextDelta delta:
                     yield return new AIChatDelta(delta.Text);
                     break;
+                case SchemaChatWorkflowLog workflowLog:
+                    yield return new AIChatWorkflowLog(
+                        workflowLog.Tool,
+                        workflowLog.Workflow,
+                        workflowLog.WorkflowId.ToString(),
+                        workflowLog.Step,
+                        workflowLog.Status,
+                        workflowLog.Message,
+                        workflowLog.Payload);
+                    break;
                 case SchemaChatCompleted completed:
                     yield return new AIChatCompleted(AIChatMapper.ToResult(completed.Response));
                     break;

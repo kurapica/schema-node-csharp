@@ -33,6 +33,7 @@ public static class SchemaTemplateKeys
     public const string Language = "SchemaLanguage";
     public const string RangeDate = "SchemaRangeDate";
     public const string LocaleString = "SchemaLocaleString";
+    public const string Prompt = "SchemaPrompt";
     public const string Fallback = "SchemaFallback";
 }
 
@@ -124,6 +125,10 @@ public sealed class SchemaViewRegistry
             registry.RegisterType(Constant.NS_SYSTEM_LOCALE_STRING, SchemaTemplateKeys.LocaleString, role, DefaultSkin,
                 asSingle: true,
                 wrapperFactory: node => new LocaleStringWrapper((DataNode)node, registry, null, role));
+
+            // Prompts are long free text (counterpart of promptView.vue), so the single-line scalar
+            // editor is unusable for them in every host.
+            registry.RegisterType(Constant.NS_SYSTEM_PROMPT, SchemaTemplateKeys.Prompt, role, DefaultSkin);
 
             foreach (string rangeType in new[]
                      {

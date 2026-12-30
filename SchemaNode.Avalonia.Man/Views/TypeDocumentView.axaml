@@ -73,8 +73,52 @@
                   <DataTemplate>
                     <Border Margin="0,4" Padding="8,6" CornerRadius="4"
                             Background="{Binding IsUser, Converter={x:Static inf:Converters.UserBubbleBackground}}">
-                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                 Foreground="{Binding IsError, Converter={x:Static inf:Converters.ErrorForeground}}" />
+                      <StackPanel>
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                                   Foreground="{Binding IsError, Converter={x:Static inf:Converters.ErrorForeground}}" />
+
+                        <!-- Workflow tool logs of this turn, grouped per workflow call
+                             (counterpart of the workflow blocks in schemaChatPanel.vue). -->
+                        <StackPanel Margin="0,6,0,0" IsVisible="{Binding HasWorkflows}">
+                          <TextBlock FontWeight="SemiBold" Foreground="#FF4A5568"
+                                     Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.workflows}" />
+                          <ItemsControl ItemsSource="{Binding Workflows}" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Border Margin="0,2" Padding="6,4" Background="#FFF7F8FA"
+                                        BorderBrush="#FFD0D5DD" BorderThickness="1" CornerRadius="4">
+                                  <StackPanel Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                      <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Workflow}" />
+                                      <TextBlock Foreground="#FF6B7078" Text="{Binding StatusText}" />
+                                      <TextBlock Foreground="#FF6B7078" Text="{Binding Tool}" />
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Logs}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                          <StackPanel Margin="0,3,0,0" Spacing="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                              <TextBlock Foreground="#FF6B7078" Text="{Binding Step}" />
+                                              <TextBlock Foreground="#FF6B7078" Text="{Binding StatusText}" />
+                                            </StackPanel>
+                                            <TextBlock TextWrapping="Wrap" Text="{Binding Message}"
+                                                       IsVisible="{Binding HasMessage}" />
+                                            <Expander IsVisible="{Binding HasPayload}"
+                                                      Header="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=avalonia.typedoc.chat.workflow.payload}">
+                                              <TextBox Text="{Binding Payload, Mode=OneWay}" IsReadOnly="True"
+                                                       TextWrapping="Wrap" MaxHeight="160" FontFamily="Consolas" />
+                                            </Expander>
+                                          </StackPanel>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </StackPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>

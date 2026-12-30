@@ -31,6 +31,7 @@ public static class SchemaViewTemplates
             [SchemaTemplateKeys.Language] = wrapper => Editor(new LanguageView { DataContext = wrapper }),
             [SchemaTemplateKeys.RangeDate] = wrapper => Editor(new RangeDateView { DataContext = wrapper }),
             [SchemaTemplateKeys.LocaleString] = wrapper => Editor(new LocaleStringView { DataContext = wrapper }),
+            [SchemaTemplateKeys.Prompt] = wrapper => Editor(new PromptView { DataContext = wrapper }),
             [SchemaTemplateKeys.FlagsEnum] = wrapper => Editor(new FlagsEnumView { DataContext = wrapper }),
             [SchemaTemplateKeys.Struct] = wrapper => new StructView { DataContext = wrapper },
             [SchemaTemplateKeys.Array] = wrapper => Editor(new ArrayView { DataContext = wrapper }),

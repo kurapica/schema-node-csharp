@@ -35,7 +35,7 @@ public partial class SchemaView : UserControl
         // The property is inherited, so a host normally switches the inspector on once for a whole
         // subtree and a view created later receives it when it joins the tree. This covers an
         // explicit value that was already applied to this instance.
-        if (GetDebug(this)) AttachDebugInspector();
+        SyncDebugInspector();
     }
 
     private Debug.SchemaDebugPanel? _debugPanel;
@@ -125,6 +125,29 @@ public partial class SchemaView : UserControl
     }
 
     private void OnDebugToggleUnchecked(object sender, RoutedEventArgs e) => _debugPopup!.IsOpen = false;
+
+    /// <summary>
+    /// Applies the inspector switch for the node currently bound. Mirrors the vue schema view: the
+    /// per-node inspector is only meaningful for values, so containers (struct / array) do not get
+    /// one; enum arrays are the exception because their entries are edited through the input view.
+    /// </summary>
+    private void SyncDebugInspector()
+    {
+        if (GetDebug(this) && IsDebugApplicable(_observed?.Node ?? _pendingNode))
+            AttachDebugInspector();
+        else
+            DetachDebugInspector();
+    }
+
+    /// <summary>Whether a node owns a value worth inspecting.</summary>
+    private static bool IsDebugApplicable(DataNode? node) => node switch
+    {
+        null => true,
+        EnumArrayNode => true,
+        StructNode => false,
+        ArrayNode => false,
+        _ => true,
+    };
 
     /// <summary>
     /// Node or wrapper to render. Accepts either a <see cref="DataNodeWrapper"/> (owned by the host)
@@ -258,12 +281,8 @@ public partial class SchemaView : UserControl
 
     private static void OnDebugChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is not SchemaView view) return;
-
-        if (e.NewValue is true)
-            view.AttachDebugInspector();
-        else
-            view.DetachDebugInspector();
+        if (d is SchemaView view)
+            view.SyncDebugInspector();
     }
 
     /// <summary>
@@ -403,6 +422,10 @@ public partial class SchemaView : UserControl
     /// </summary>
     private void ApplyContent(DataNodeWrapper? wrapper)
     {
+        // The bound node decides whether the inspector belongs to this view, so a container that
+        // gets its wrapper later never keeps a dead inspector from an earlier binding.
+        SyncDebugInspector();
+
         if (wrapper is null || wrapper.IsDisposed)
         {
             DismissContent();

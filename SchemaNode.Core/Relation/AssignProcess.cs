@@ -7,6 +7,7 @@ using SchemaNode.Property.Core;
 using SchemaNode.Property.Property;
 using SchemaNode.Runtime;
 using SchemaNode.Schema;
+using SchemaNode.Utility;
 using static SchemaNode.Utility.Constant;
 
 namespace SchemaNode.Relation;
@@ -51,6 +52,21 @@ public class AssignProcess : IRelationProcess
     /// <inheritdoc/> 
     public Task<object?> ProcessAsync(SchemaContext context, IValueAccess owner, IValueAccess target)
         => Task.FromResult(_value?.GetValue<object>());
+
+    public bool TryGetValue<T>(out T? ret)
+    {
+        ret = default(T?);
+        try
+        {
+            if (_value is null) return true;
+            ret = _value.GetValue<T>();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }
 
 /// <summary>

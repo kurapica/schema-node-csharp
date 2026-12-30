@@ -1,0 +1,42 @@
+<UserControl x:Class="SchemaNode.WPF.View.Views.PromptView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:SchemaNode.WPF.View"
+             MinHeight="24"
+             ToolTip="{Binding Error}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Prompt text (counterpart of promptView.vue): an AI prompt is a document, so the editor
+             is a multi-line text box instead of the single-line scalar input. -->
+        <TextBox Grid.Row="0"
+                 Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                 IsEnabled="{Binding IsEditable}"
+                 IsReadOnly="{Binding IsEditable, Converter={x:Static local:Converters.Not}}"
+                 AcceptsReturn="True"
+                 TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto"
+                 MinHeight="72">
+            <TextBox.Style>
+                <Style TargetType="TextBox">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowError}" Value="True">
+                            <Setter Property="BorderBrush" Value="#FFC62828" />
+                            <Setter Property="BorderThickness" Value="1" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBox.Style>
+        </TextBox>
+
+        <TextBlock Grid.Row="1"
+                   Margin="0,2,0,0"
+                   Foreground="#FFC62828"
+                   TextWrapping="Wrap"
+                   Text="{Binding Error}"
+                   Visibility="{Binding ShowError, Converter={x:Static local:Converters.BoolToVisibility}}" />
+    </Grid>
+</UserControl>

@@ -564,12 +564,15 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
                 // Only the workflow references held by the list control become tools for this turn.
                 ToolWorkflows = GetToolWorkflows(),
                 NoPublicTool = NoPublicTool,
-                // The host runs the local implementation and appends the final answer in one step.
-                Stream = false,
+                // Streaming turns are the only ones that publish workflow tool logs, so the panel
+                // can show them the same way schemaChatPanel.vue does. The final answer still
+                // arrives complete in the result, so the text handling is unchanged.
+                Stream = true,
             };
 
             AIChatResult? result = null;
             AIChatFailed? failure = null;
+            List<TypeChatWorkflowGroup> workflows = [];
             await foreach (AIChatUpdate update in chat.ChatAsync(request, cancellation.Token))
             {
                 if (!IsCurrent(session)) return;
@@ -577,6 +580,9 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
                 {
                     case AIChatStarted started when started.ConversationId.Length > 0:
                         _conversationId = started.ConversationId;
+                        break;
+                    case AIChatWorkflowLog workflowLog:
+                        AppendWorkflowLog(workflows, workflowLog);
                         break;
                     case AIChatCompleted completed:
                         result = completed.Result;
@@ -605,7 +611,7 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
                 _conversationId = result.ConversationId;
 
             if (!string.IsNullOrWhiteSpace(result.Message))
-                _chatMessages.Add(new TypeChatMessage(ChatRoleAssistant, result.Message));
+                _chatMessages.Add(new TypeChatMessage(ChatRoleAssistant, result.Message, workflows: workflows));
 
             switch (result.Kind)
             {
@@ -641,6 +647,59 @@ public class TypeDocumentViewModel : BindableBase, INavigationAware, IDestructib
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         _chatMessages.Add(new TypeChatMessage(ChatRoleAssistant, message, isError: true));
+    }
+
+    /// <summary>
+    /// Groups one workflow log under its workflow call, mirroring the vue chat panel: the first log
+    /// of a call opens a group, later logs update the group status and append their entry.
+    /// </summary>
+    private static void AppendWorkflowLog(List<TypeChatWorkflowGroup> groups, AIChatWorkflowLog log)
+    {
+        TypeChatWorkflowGroup? group = groups.FirstOrDefault(item => item.WorkflowId == log.WorkflowId);
+        if (group is null)
+        {
+            group = new TypeChatWorkflowGroup(log.WorkflowId, log.Tool, log.Workflow);
+            groups.Add(group);
+        }
+
+        group.StatusText = FormatWorkflowStatus(log.Status);
+        group.Logs.Add(new TypeChatWorkflowLogEntry(
+            string.IsNullOrWhiteSpace(log.Step)
+                ? LocaleManager.Instance.Get("avalonia.typedoc.chat.workflow.level")
+                : log.Step,
+            FormatWorkflowStatus(log.Status),
+            WorkflowMessageText(log.Message),
+            log.Payload?.ToJsonString() ?? string.Empty));
+    }
+
+    /// <summary>Localized status name; an unknown status stays as the core name.</summary>
+    private static string FormatWorkflowStatus(string status)
+    {
+        string key = $"avalonia.typedoc.chat.workflow.status.{status.ToLowerInvariant()}";
+        return LocaleManager.Instance.TryGet(key, out string text) ? text : status;
+    }
+
+    /// <summary>
+    /// Message text of a workflow log. A string or the usual message fields win over the raw JSON,
+    /// which matches how the vue panel renders the intermediate messages.
+    /// </summary>
+    private static string WorkflowMessageText(System.Text.Json.Nodes.JsonNode? message)
+    {
+        if (message is null) return string.Empty;
+        if (message is System.Text.Json.Nodes.JsonValue value)
+            return value.TryGetValue<string>(out string? text) ? text : message.ToJsonString();
+
+        if (message is System.Text.Json.Nodes.JsonObject obj)
+        {
+            foreach (string key in new[] { "text", "message", "summary" })
+            {
+                if (obj[key] is System.Text.Json.Nodes.JsonValue field &&
+                    field.TryGetValue<string>(out string? fieldText))
+                    return fieldText;
+            }
+        }
+
+        return message.ToJsonString();
     }
 
     private void ExecuteStopChat()

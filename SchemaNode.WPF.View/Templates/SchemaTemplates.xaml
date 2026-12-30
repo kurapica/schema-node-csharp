@@ -55,6 +55,11 @@
         <views:LocaleStringView MinWidth="120" />
     </DataTemplate>
 
+    <!-- Multi-line prompt editor (counterpart of promptView.vue). -->
+    <DataTemplate x:Key="SchemaPrompt">
+        <views:PromptView MinWidth="120" />
+    </DataTemplate>
+
     <!-- Last-resort read-only rendering for node shapes without a dedicated view. -->
     <DataTemplate x:Key="SchemaFallback">
         <TextBox Text="{Binding DisplayText, Mode=OneWay}" IsReadOnly="True"

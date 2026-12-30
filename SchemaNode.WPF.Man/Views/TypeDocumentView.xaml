@@ -112,17 +112,64 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsError}" Value="True">
-                                                                <Setter Property="Foreground" Value="#B71C1C" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsError}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#B71C1C" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <!-- Workflow tool logs of this turn, grouped per workflow call
+                                                     (counterpart of the workflow blocks in schemaChatPanel.vue). -->
+                                                <StackPanel Margin="0,6,0,0"
+                                                            Visibility="{Binding HasWorkflows, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock FontWeight="SemiBold" Foreground="#FF4A5568"
+                                                               Text="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.workflows}" />
+                                                    <ItemsControl ItemsSource="{Binding Workflows}" Margin="0,4,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Margin="0,2" Padding="6,4" Background="#FFF7F8FA"
+                                                                        BorderBrush="#FFD0D5DD" BorderThickness="1" CornerRadius="4">
+                                                                    <StackPanel>
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Workflow}" />
+                                                                            <TextBlock Margin="6,0,0,0" Foreground="#FF6B7078" Text="{Binding StatusText}" />
+                                                                            <TextBlock Margin="6,0,0,0" Foreground="#FF6B7078" Text="{Binding Tool}" />
+                                                                        </StackPanel>
+                                                                        <ItemsControl ItemsSource="{Binding Logs}">
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate>
+                                                                                    <StackPanel Margin="0,3,0,0">
+                                                                                        <StackPanel Orientation="Horizontal">
+                                                                                            <TextBlock Foreground="#FF6B7078" Text="{Binding Step}" />
+                                                                                            <TextBlock Margin="6,0,0,0" Foreground="#FF6B7078" Text="{Binding StatusText}" />
+                                                                                        </StackPanel>
+                                                                                        <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding Message}"
+                                                                                                   Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}" />
+                                                                                        <Expander Margin="0,2,0,0"
+                                                                                                  Visibility="{Binding HasPayload, Converter={StaticResource BoolToVisibility}}"
+                                                                                                  Header="{Binding Source={x:Static loc:LocaleManager.Instance}, Path=Version, Converter={x:Static loc:LocalizedTextConverter.Instance}, ConverterParameter=wpf.typedoc.chat.workflow.payload}">
+                                                                                            <TextBox Text="{Binding Payload, Mode=OneWay}" IsReadOnly="True"
+                                                                                                     TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto"
+                                                                                                     FontFamily="Consolas" />
+                                                                                        </Expander>
+                                                                                    </StackPanel>
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

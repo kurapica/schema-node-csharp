@@ -29,6 +29,7 @@ public static class SchemaTemplateKeys
     public const string Language = "SchemaLanguage";
     public const string RangeDate = "SchemaRangeDate";
     public const string LocaleString = "SchemaLocaleString";
+    public const string Prompt = "SchemaPrompt";
     public const string FlagsEnum = "SchemaFlagsEnum";
     public const string Struct = "SchemaStruct";
     public const string Array = "SchemaArray";
@@ -134,6 +135,10 @@ public sealed class SchemaViewRegistry
 
         registry.RegisterType(Constant.NS_SYSTEM_LOCALE_STRING, SchemaTemplateKeys.LocaleString,
             wrapperFactory: node => new LocaleStringWrapper((DataNode)node, registry, null, SchemaViewRole.Field));
+
+        // Prompts are long free text (counterpart of promptView.vue), so the single-line scalar
+        // editor is unusable for them in every host.
+        registry.RegisterType(Constant.NS_SYSTEM_PROMPT, SchemaTemplateKeys.Prompt);
 
         // Flags enums share the enum kind; the flag characteristic is part of the node, not the
         // type name. The node resolver keeps this dispatch in the registry so no generic wrapper

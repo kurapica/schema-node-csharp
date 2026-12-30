@@ -13,8 +13,6 @@ using SchemaNode.Runtime;
 using SchemaNode.Scalar;
 using SchemaNode.Struct;
 using SchemaNode.Utility;
-using System.Security.Cryptography.X509Certificates;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using static SchemaNode.Utility.Constant;
 using SchemaKind =  SchemaNode.Property.Record.SchemaKind;

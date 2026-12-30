@@ -617,16 +617,34 @@ public static class AppSchemaDataFilterExtensions
     {
         T leftVal = (left.IsEmpty ? default(T) : left.GetValue<T>())!;
         T rightVal = (right.IsEmpty ? default(T) : right.GetValue<T>())!;
-        return type switch
-        {
-            LogicType.Equal => leftVal.CompareTo(rightVal) == 0,
-            LogicType.NotEqual => leftVal.CompareTo(rightVal) != 0,
-            LogicType.GreaterThan => leftVal.CompareTo(rightVal) > 0,
-            LogicType.GreaterEqual => leftVal.CompareTo(rightVal) >= 0,
-            LogicType.LessThan => leftVal.CompareTo(rightVal) < 0,
-            LogicType.LessEqual => leftVal.CompareTo(rightVal) <= 0,
-            _ => throw new NotSupportedException($"The logic type {type} can't be used as value compare")
-        };
+        if (leftVal is null && rightVal is null)
+            return type switch
+            {
+                LogicType.Equal => true,
+                _ => false
+            };
+        else if(leftVal is not null)
+            return type switch
+            {
+                LogicType.Equal => leftVal.CompareTo(rightVal) == 0,
+                LogicType.NotEqual => leftVal.CompareTo(rightVal) != 0,
+                LogicType.GreaterThan => leftVal.CompareTo(rightVal) > 0,
+                LogicType.GreaterEqual => leftVal.CompareTo(rightVal) >= 0,
+                LogicType.LessThan => leftVal.CompareTo(rightVal) < 0,
+                LogicType.LessEqual => leftVal.CompareTo(rightVal) <= 0,
+                _ => throw new NotSupportedException($"The logic type {type} can't be used as value compare")
+            };
+        else
+            return type switch
+            {
+                LogicType.Equal => rightVal.CompareTo(leftVal) == 0,
+                LogicType.NotEqual => rightVal.CompareTo(leftVal) != 0,
+                LogicType.GreaterThan => rightVal.CompareTo(leftVal) < 0,
+                LogicType.GreaterEqual => rightVal.CompareTo(leftVal) <= 0,
+                LogicType.LessThan => rightVal.CompareTo(leftVal) > 0,
+                LogicType.LessEqual => rightVal.CompareTo(leftVal) >= 0,
+                _ => throw new NotSupportedException($"The logic type {type} can't be used as value compare")
+            };
     }
     
     internal static AppSchemaDataFilter? GetQueryFilter(this StructNode node, ArrayType array)

@@ -129,6 +129,27 @@ public sealed record AIChatStarted(string ConversationId) : AIChatUpdate;
 /// <summary>A chunk of streamed assistant text.</summary>
 public sealed record AIChatDelta(string Text) : AIChatUpdate;
 
+/// <summary>
+/// One log emitted by a workflow tool while it runs. It is streamed only when
+/// <see cref="AIChatRequest.Stream"/> is on; the status is the Core workflow status name
+/// (<c>Waiting</c> / <c>Running</c> / <c>Done</c> / <c>Error</c> / <c>Terminated</c>).
+/// </summary>
+/// <param name="Tool">The model side tool name used to invoke the workflow.</param>
+/// <param name="Workflow">The full name of the workflow type.</param>
+/// <param name="WorkflowId">The workflow call identifier; every tool call gets its own.</param>
+/// <param name="Step">The step the log belongs to; null for a workflow level log.</param>
+/// <param name="Status">The step status.</param>
+/// <param name="Message">The intermediate message written by the workflow, when it carries one.</param>
+/// <param name="Payload">The payload carried by the log, when it carries one.</param>
+public sealed record AIChatWorkflowLog(
+    string Tool,
+    string Workflow,
+    string WorkflowId,
+    string? Step,
+    string Status,
+    System.Text.Json.Nodes.JsonNode? Message,
+    System.Text.Json.Nodes.JsonNode? Payload) : AIChatUpdate;
+
 /// <summary>The final assistant result.</summary>
 public sealed record AIChatCompleted(AIChatResult Result) : AIChatUpdate;
 
