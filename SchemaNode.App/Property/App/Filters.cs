@@ -1,22 +1,22 @@
-using System.Text.Json.Serialization;
 using SchemaNode.Attribute;
 using SchemaNode.Context;
 using SchemaNode.Enum;
-using SchemaNode.Property.Core;
-using SchemaNode.Runtime;
-using SchemaNode.Utility;
-using static SchemaNode.Utility.Constant;
-using static SchemaNode.Utility.AppConstant;
-using SchemaNode.Scalar;
-using SchemaNode.Schema;
 using SchemaNode.Property.Common;
-using SchemaNode.Property.Property;
-using SchemaNode.Relation;
-using ArrayType = SchemaNode.Runtime.ArrayType;
-using StructType = SchemaNode.Runtime.StructType;
+using SchemaNode.Property.Core;
 using SchemaNode.Property.Enum;
+using SchemaNode.Property.Property;
 using SchemaNode.Property.String;
 using SchemaNode.Property.Struct;
+using SchemaNode.Relation;
+using SchemaNode.Runtime;
+using SchemaNode.Scalar;
+using SchemaNode.Schema;
+using SchemaNode.Utility;
+using System.Text.Json.Serialization;
+using static SchemaNode.Utility.AppConstant;
+using static SchemaNode.Utility.Constant;
+using ArrayType = SchemaNode.Runtime.ArrayType;
+using StructType = SchemaNode.Runtime.StructType;
 
 // ReSharper disable AutoPropertyCanBeMadeGetOnly.Global
 // ReSharper disable UnusedAutoPropertyAccessor.Global
@@ -28,7 +28,7 @@ namespace SchemaNode.Property.App;
 /// </summary>
 [Meta<ForSchema>(SCHEMA_KIND_APP_FIELD)]
 [Meta<OfNodeKind>(NODE_KIND_PROPERTY)]
-[Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_PROPERTY_APP}.{nameof(Filters)}")]
+[Meta<SchemaType>($"{NS_SYSTEM_LIST}<{NS_SYSTEM_SCHEMA_PROPERTY_APP}.filter>")]
 [Relation<Visible, Call>(nameof(Filters), NS_SYSTEM_SCHEMA_REFLECT_IS_NODE_KIND, $"@{nameof(Type)}", true, NODE_KIND_STRUCT)]
 public class Filters : Property<FieldFilter[]>, ILoadableProperty, IErrorProvider, ITypeRefProperty
 {
@@ -94,7 +94,6 @@ public sealed class FieldFilter
     /// The field name or filter function
     /// </summary>
     [Meta<SchemaType>(typeof(Identifier))]
-    [Meta<PrimaryIndex>(0)]
     [Meta<CascadeDepth>(1)]
     [Meta<AccessEntryConsumer>(NS_SYSTEM_SCHEMA_REFLECT_IS_NODE_KIND, NODE_SELF, false, NODE_KIND_ENUM, NODE_KIND_STRING, NODE_KIND_INT, NODE_KIND_DECIMAL, NODE_KIND_DATE, NODE_KIND_BOOL)]
     [Relation<InVisible, Call>(NODE_SELF, NS_SYSTEM_LOGIC_EQ, $"{nameof(Mode)}", FieldFilterMode.Filter)]

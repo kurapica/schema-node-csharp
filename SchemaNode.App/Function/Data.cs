@@ -14,7 +14,6 @@ using SchemaNode.Scalar;
 using SchemaNode.Schema;
 using SchemaNode.Struct;
 using SchemaNode.Utility;
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using static SchemaNode.Utility.AppConstant;
 using static SchemaNode.Utility.Constant;
@@ -186,7 +185,7 @@ public static class SystemAppData
         [Meta<SchemaType>(typeof(Identifier))] string field,
         [Meta<SchemaType>(typeof(Identifier))] string key,
         [Meta<SchemaType>(typeof(Identifier))] string? display = null,
-        [Meta<InVisible>(true)] string? path = null,
+        [Meta<InVisible>(true)] string? path = null,    
         [Meta<InVisible>(true)][Meta<EntryRoot>(true)] string? root = null) where T : notnull
     {
         // Check app field

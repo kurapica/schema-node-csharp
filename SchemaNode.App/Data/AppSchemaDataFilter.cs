@@ -235,8 +235,7 @@ public static class AppSchemaDataFilterExtensions
             if (value == null || value.IsEmpty()) continue;
             
             // filter
-            var filterMode = fieldFilters?.FirstOrDefault(f => f.Filter.Equals(key, StringComparison.OrdinalIgnoreCase))?.Mode 
-                             ?? FieldFilterMode.Exactly;
+            var filterMode = ResolveFilterMode(fieldFilters, key);
 
             if (filterMode == FieldFilterMode.Filter)
             {
@@ -288,6 +287,30 @@ public static class AppSchemaDataFilterExtensions
         }
 
         return accessExp;
+    }
+
+    /// <summary>
+    /// Resolves the filter mode of a frontend filter json key.
+    /// A <see cref="FieldFilterMode.Filter"/> entry is keyed by its function name
+    /// (<see cref="FieldFilter.FilterFunc"/>), the other modes are keyed by their field name
+    /// (<see cref="FieldFilter.Filter"/>). Schemas saved before the name was split kept the
+    /// function name in <c>Filter</c>, so that is still accepted as the function identity.
+    /// </summary>
+    internal static FieldFilterMode ResolveFilterMode(FieldFilter[]? fieldFilters, string key)
+    {
+        if (fieldFilters == null || fieldFilters.Length == 0) return FieldFilterMode.Exactly;
+
+        foreach (FieldFilter filter in fieldFilters)
+        {
+            string identity = filter.Mode == FieldFilterMode.Filter
+                ? string.IsNullOrWhiteSpace(filter.FilterFunc) ? filter.Filter : filter.FilterFunc
+                : filter.Filter;
+
+            if (!string.IsNullOrWhiteSpace(identity) && identity.Equals(key, StringComparison.OrdinalIgnoreCase))
+                return filter.Mode;
+        }
+
+        return FieldFilterMode.Exactly;
     }
 
     /// <summary>

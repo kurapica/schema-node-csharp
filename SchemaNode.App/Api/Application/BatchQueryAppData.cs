@@ -128,11 +128,11 @@ public static class BatchQueryExtension
                 // filter func
                 AppSchemaDataFilter? filter = null;
                 IValueAccess? result = null;
+                bool isValidFilter = true;
 
                 // row access check
                 if (field is { ValueType: ArrayType { Element: StructType structType } } && field.GetProperty<RowAuths>() is { Value.Length: > 0 } rowAuths)
                 {
-                    bool isValidFilter = true;
                     foreach (RowPolicy policy in rowAuths.Value)
                     {
                         try
@@ -166,34 +166,29 @@ public static class BatchQueryExtension
                             context.LogError(e, $"BatchQueryAppDataAsync row access check error for func ${policy.Evaluator}");
                         }
                     }
-
-                    // CombineProperties filters
-                    if (q?.Filter != null)
-                    {
-                        var qFilter = await q.Filter.ToAppSchemaDataFilterAsync(context, ((field.ValueType as ArrayType)!.Element as StructType)!, field.Filters, cancellationToken ?? default).ConfigureAwait(false);
-                        filter = filter != null && qFilter != null ? filter.AndAlso(qFilter) : (filter ?? qFilter);
-                    }
-                            
-                    // Validate and transform filter
-                    if (isValidFilter && filter != null)
-                    {
-                        isValidFilter = filter.Transform(out AppSchemaDataFilter? final);
-                        filter = final;
-
-                        // Avoid invalid filter types like false means no data
-                        if (isValidFilter && filter is AppSchemaDataFilterValue or AppSchemaDataFilterField)
-                            isValidFilter = false;
-                    }
-                            
-                    if (isValidFilter)
-                        (result, total) = await context.GetAppFieldDataAsync( field,AppSchemaDataResult.List,
-                            filter, q?.Skip ?? 0, take, q?.Descend ?? query.Descend ?? false, q?.OrderBy, genDisplayOnly:true).ConfigureAwait(false);
                 }
-                else
+
+                // CombineProperties filters
+                if (q?.Filter != null)
                 {
+                    var qFilter = await q.Filter.ToAppSchemaDataFilterAsync(context, ((field.ValueType as ArrayType)!.Element as StructType)!, field.Filters, cancellationToken ?? default).ConfigureAwait(false);
+                    filter = filter != null && qFilter != null ? filter.AndAlso(qFilter) : (filter ?? qFilter);
+                }
+
+                // Validate and transform filter
+                if (isValidFilter && filter != null)
+                {
+                    isValidFilter = filter.Transform(out AppSchemaDataFilter? final);
+                    filter = final;
+
+                    // Avoid invalid filter types like false means no data
+                    if (isValidFilter && filter is AppSchemaDataFilterValue or AppSchemaDataFilterField)
+                        isValidFilter = false;
+                }
+
+                if (isValidFilter)
                     (result, total) = await context.GetAppFieldDataAsync(field, AppSchemaDataResult.List,
                         filter, q?.Skip ?? 0, take, q?.Descend ?? query.Descend ?? false, q?.OrderBy, genDisplayOnly: true).ConfigureAwait(false);
-                }
 
                 // mark loaded
                 fieldResult.Queried = true;
