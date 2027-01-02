@@ -216,7 +216,7 @@ public class NodeType: INodeReferences, IDisposable, IErrorProvider, IPropertyPr
             foreach (NodeType node in GetReferenceTypes())
             {
                 node.RemoveUsedBy(this);
-                if (node.IsGenericType && !node.IsGenericDefinition && !node.IsUsed)
+                if (node.IsGenericType && !node.IsGenericDefinition && !node.IsUsed && node.GetProperty<SystemDefined>()?.Value != true)
                     node.Dispose();
             }
         Unload();
