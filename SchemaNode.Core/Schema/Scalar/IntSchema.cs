@@ -37,6 +37,8 @@ public sealed class IntKind;
 [Meta<Append>(typeof(EntrySource), typeof(Unit), typeof(Error), typeof(Valid))]
 [Meta<SchemaType>($"{NS_SYSTEM_SCHEMA_INT}.schema")]
 [Meta<Attach>(SCHEMA_KIND_NODE_INT_DEFINE)]
+[Meta<EntrySourceProvider>($"{NS_SYSTEM_SCHEMA_REFLECT_TYPE}.{nameof(Function.Reflect.Type.getselfaccessentries)}")]
+[Meta<AccessValueTypeProvider>($"{NS_SYSTEM_INTRINSIC}.{nameof(SystemIntrinsic.assign)}", $"@{nameof(Base)}")]
 public sealed class IntSchema : ScalarSchema
 {
     /// <summary>

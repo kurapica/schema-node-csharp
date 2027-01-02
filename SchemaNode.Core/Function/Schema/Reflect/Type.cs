@@ -78,6 +78,40 @@ public static class Type
     }
     
     /// <summary>
+    /// Gets the global access access entries
+    /// </summary>
+    public static async Task<List<EntryAccess<string>>> getglobalaccessentries(SchemaContext context)
+    {
+        IEnumerable<IValueAccessPathHandler>? handlers = (context.Runtime as SchemaRuntime)?.GetRuntimeItem(typeof(IValueAccessPathHandler)) as IEnumerable<IValueAccessPathHandler>;
+        if (handlers is null) return [];
+        return [
+            new EntryAccess<string>{
+                Children = handlers.Select(h => {
+                    var entry = new Entry<string>();
+                    entry.Value = h.Path;
+                    entry.SetProperty<Display, LocaleString>(h.Display);
+                    return entry;
+                }).ToArray()
+            }
+        ];
+    }
+
+    /// <summary>
+    /// Gets the self access for scalar types
+    /// </summary>
+    public static async Task<List<EntryAccess<string>>> getselfaccessentries(SchemaContext context)
+    {
+        var entry = new Entry<string>();
+        entry.Value = NODE_SELF;
+        entry.SetProperty<Display, LocaleString>(nameof(NODE_SELF));
+        return [
+            new EntryAccess<string>{
+                Children = [entry]
+            }
+        ];
+    }
+
+    /// <summary>
     /// Gets the sub entries of the value type
     /// </summary>
     public static async Task<List<EntryAccess<string>>> getaccessentries(SchemaContext context,
